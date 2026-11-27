@@ -4,7 +4,7 @@
 
 A terminal music player written in Python with curses, using [mpv](https://mpv.io) to play.
 It plays the songs in a folder and organizes everything by artist and album on its own. It also shows the album
-cover and synced lyrics, and downloads songs from YouTube (with [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
+cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 ![sarau playing a song, with the album cover, synced lyrics, audio bars and the queue](docs/screenshot-queue.png)
 
