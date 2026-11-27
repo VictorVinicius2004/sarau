@@ -55,6 +55,7 @@ from .youtube import (
 )
 from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
 from .player import ALL, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum
+from .stats import fmt_hours
 
 
 # {tecla} aparece destacada; o resto é a descrição
@@ -108,13 +109,31 @@ HELP = {
     "editar": [
         _("{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel"),
     ],
+    "stats": [
+        _("Time listened (all time, per year, per month) and the most listened songs, artists and albums"),
+        _("A song counts as played after 30 s (or half of it, if it is shorter); skipping ahead doesn't count"),
+        _("{p} switches the period: all time, a year or a month   {[}/{]} goes to the earlier/later year or month"),
+        _("The bars are the retrospective: year by year (all time) or month by month — click one to open it"),
+        _("{↑}/{↓} scroll   {←}/{→} other list (when they don't all fit)   {Esc} back to the queue"),
+    ],
 }
 
 
 TABS = [("fila", _("Queue")), ("faixas", _("Playlists")), ("bandas", _("Artists")),
-        ("albuns", _("Albums")), ("youtube", _("Download"))]
+        ("albuns", _("Albums")), ("stats", _("Stats")), ("youtube", _("Download"))]
 TAB_OF = {"fila": "fila", "busca": "fila", "sincronizar": "fila", "adicionar": "fila", "faixas": "faixas",
-          "editar": "faixas", "bandas": "bandas", "albuns": "albuns", "youtube": "youtube", "album": "youtube"}
+          "editar": "faixas", "bandas": "bandas", "albuns": "albuns", "youtube": "youtube", "album": "youtube",
+          "stats": "stats"}
+MONTHS = [_("January"), _("February"), _("March"), _("April"), _("May"), _("June"), _("July"), _("August"),
+          _("September"), _("October"), _("November"), _("December")]  # as 3 primeiras letras são a abreviação
+
+
+def shift_month(ym, delta):
+    """'2025-03' mais delta meses."""
+    n = int(ym[:4]) * 12 + int(ym[5:7]) - 1 + delta
+    return f"{n // 12}-{n % 12 + 1:02d}"
+
+
 SEEK_KEYS = {curses.KEY_LEFT, curses.KEY_RIGHT} | {ord(c) for c in "0123456789,.<>"}
 EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", " ▄▆", " ▆▄"]  # ícone da música tocando
 
@@ -130,6 +149,7 @@ FOOTER = {
     "sincronizar": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
     "adicionar": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
     "editar": _("{↑}/{↓} move  {space} mark/unmark  {Enter} save  {Esc} cancel"),
+    "stats": _("{p} period  {[}/{]} earlier/later  {↑}/{↓} scroll  {←}/{→} other list  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
 }
 LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by hand  {u}/{d} scroll  {b} search  {?} help")
 HELP_GERAL = [
@@ -179,6 +199,9 @@ class UI:
         # baixar álbum: busca, resultados, cursor, álbum aberto (com as faixas) e cursor da lista de álbuns
         self.alq, self.alstate, self.alres, self.alcur, self.alpick, self.alback = "", "", [], 0, None, 0
         self.ecur = 0           # cursor no editor
+        self.st_list, self.st_scroll = 0, 0  # estatísticas: lista mostrada (tela estreita) e rolagem
+        self.st_kind = "all"    # estatísticas: período "all" (total), "year" ou "month"
+        self.st_at = time.strftime("%Y-%m")  # estatísticas: o mês (e o ano) escolhido
         self.esel = set()       # músicas marcadas no editor
         self.ename = None       # faixa sendo editada
         self.msg, self.msg_t = "", 0
@@ -895,6 +918,123 @@ class UI:
             rows.append(self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on))
         self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "editar")
 
+    def st_prefix(self):
+        """Período escolhido nas estatísticas: "" (total), "2025" (ano) ou "2025-03" (mês)."""
+        return {"all": "", "year": self.st_at[:4], "month": self.st_at}[self.st_kind]
+
+    def st_label(self, kind, at):
+        if kind == "all":
+            return _("All time")
+        if kind == "year":
+            return at[:4]
+        return _("{month} {year}", month=MONTHS[int(at[5:7]) - 1], year=at[:4])
+
+    def st_move(self, delta):
+        """[ / ]: ano ou mês anterior/seguinte (entre o primeiro mês com escuta e o mês de agora)."""
+        if self.st_kind == "all":
+            self.st_kind = "year"
+            return
+        step = 12 if self.st_kind == "year" else 1
+        first, now = self.pl.stats.first_month(), time.strftime("%Y-%m")
+        new = shift_month(self.st_at, delta * step)
+        if self.st_kind == "year":  # ano: vale qualquer mês dele, desde que o ano tenha escuta
+            new = max(min(new, now), first[:4] + "-01")
+            if new[:4] < first[:4]:
+                return
+        elif not first <= new <= now:
+            return
+        self.st_at, self.st_scroll = new, 0
+
+    def draw_stats_chart(self, y, x, w):
+        """Retrospectiva: barras por ano (no total) ou mês a mês (no ano e no mês). Clicar escolhe o período."""
+        P, st = self.P, self.pl.stats
+        now = time.strftime("%Y-%m")
+        if self.st_kind == "all":
+            first = int(st.first_month()[:4])
+            keys = [str(a) for a in range(first, int(now[:4]) + 1)]
+            values, labels = st.series("", 4), keys
+        else:
+            keys = [f"{self.st_at[:4]}-{m:02d}" for m in range(1, 13)]
+            values, labels = st.series(self.st_at[:4], 7), [MONTHS[m][:3] for m in range(12)]
+        top = max(values.values(), default=0) or 1
+        sw = max(5, min(9, w // len(keys)))
+        keys, labels = keys[-(w // sw):], labels[-(w // sw):]  # muitos anos: os mais recentes
+        steps, rows = " ▁▂▃▄▅▆▇█", 3
+        for n, (k, label) in enumerate(zip(keys, labels)):
+            cx = x + n * sw
+            v = values.get(k, 0)
+            fill = max(1, round(v / top * rows * 8)) if v > 0 else 0
+            sel = self.st_kind == "month" and k == self.st_at
+            fg = P["white"] if sel else P["acc"] if self.st_kind != "month" else P["dim"]
+            bw = sw - 2
+            for r in range(rows):
+                part = max(0, min(8, fill - 8 * r))
+                if part:
+                    self.put(y + rows - 1 - r, cx, steps[part] * bw, self.col(fg))
+            if not v and k <= now:
+                self.put(y + rows - 1, cx, "·".center(bw), self.col(P["faint"]))
+            self.put(y + rows, cx, label.center(bw)[:bw],
+                     self.col(P["white"] if sel else P["faint"] if k > now else P["dim"], P["selbg"] if sel else -1,
+                              bold=sel))
+            kind, at = ("year", min(k + "-12", now)) if self.st_kind == "all" else ("month", k)
+            if k <= now:
+                self.hits.append(("stats_period", y, y + rows, cx, cx + bw - 1, kind, at))
+
+    def body_stats(self, y, x, h, w):
+        """Estatísticas: tempo ouvido (total, num ano ou num mês, passados também), uma retrospectiva em
+        barras e as músicas, bandas e álbuns mais ouvidos no período escolhido."""
+        P, st = self.P, self.pl.stats
+        per = self.st_prefix()
+        self.box(y, x, h, w, _("Listening statistics") + " · " + self.st_label(self.st_kind, self.st_at),
+                 right=_("since {date}", date=st.since))
+        cx = x + 3
+        for kind, prefix in (("all", ""), ("year", self.st_at[:4]), ("month", self.st_at)):
+            on = kind == self.st_kind
+            chip = f" {self.st_label(kind, self.st_at)}: ⏱ {fmt_hours(st.totals(prefix)[0])} "
+            self.put(y + 1, cx, chip, self.col(P["white"] if on else P["dim"], P["selbg"] if on else -1, bold=on))
+            self.hits.append(("stats_period", y + 1, y + 1, cx, cx + len(chip) - 1, kind, self.st_at))
+            cx += len(chip) + 2
+        hint = _("{p} period  {[}/{]} earlier/later")
+        if cx + len(re.sub(r"[{}]", "", hint)) < x + w - 1:  # só se couber inteira (está no rodapé também)
+            self.put_help(y + 1, cx, hint)
+        secs, plays, n_songs = st.totals(per)
+        self.put(y + 2, x + 4, _n("{n} play", "{n} plays", plays) + "  ·  " +
+                 _n("{n} different song", "{n} different songs", n_songs), self.col(P["faint"]), maxw=w - 8)
+        ly, lh = y + 4, h - 5
+        if h >= 18:  # cabe a retrospectiva em barras
+            self.draw_stats_chart(y + 4, x + 4, w - 8)
+            ly, lh = y + 9, h - 10
+        lists = [(_("Most listened songs"), st.top_tracks(per)), (_("Most listened artists"), st.top_artists(per)),
+                 (_("Most listened albums"), st.top_albums(per))]
+        cols = 3 if w >= 120 else 1
+        self.st_list %= len(lists)
+        shown = lists if cols == 3 else [lists[self.st_list]]
+        longest = max(len(rows) for _t, rows in shown)
+        self.st_scroll = max(0, min(self.st_scroll, longest - (lh - 1)))
+        cw = (w - 4) // cols
+        self.hits.append(("stats", ly, ly + lh - 1, x, x + w - 1))  # roda do mouse rola as listas
+        for n, (title, rows) in enumerate(shown):
+            cx = x + 2 + n * cw
+            head = title if cols == 3 else f"‹ {title} ›  ({self.st_list + 1}/{len(lists)})"
+            self.put(ly, cx + 1, head, self.col(P["acc"], bold=True), maxw=cw - 2)
+            if not rows:
+                if n == 0 or cols == 1:
+                    self.put(ly + 2, cx + 1, _("nothing yet — play some music"), self.col(P["faint"]), maxw=cw - 2)
+                continue
+            for r, g in enumerate(rows[self.st_scroll:self.st_scroll + lh - 1]):
+                rank = self.st_scroll + r + 1
+                right = fmt_hours(g["seconds"]).rjust(10) + f"{g['plays']:>6}×"
+                tw = max(4, cw - 5 - len(right) - 2)
+                sub = g.get("artist") if g["name"] != g.get("artist") else ""
+                main = self.fit(g["name"], tw)
+                if sub and len(g["name"]) + 3 < tw:
+                    main = g["name"] + " · "
+                    self.put(ly + 1 + r, cx + 5 + len(main), self.fit(sub, tw - len(main)), self.col(P["dim"]))
+                self.put(ly + 1 + r, cx, f"{rank:>3}. ", self.col(P["yel"] if rank <= 3 else P["faint"], bold=rank <= 3))
+                self.put(ly + 1 + r, cx + 5, main, self.col(P["white"] if rank <= 3 else P["text"], bold=rank <= 3),
+                         maxw=tw)
+                self.put(ly + 1 + r, cx + cw - len(right) - 1, right, self.col(P["dim"]))
+
     # ---------- painel da direita ----------
     def draw_side(self, y, x, h, w):
         mode = self.mode
@@ -1067,6 +1207,14 @@ class UI:
                     self.select(key, i)
                     if double and key == self.mode:  # duplo clique = Enter (no editor, marcar)
                         getattr(self, "key_" + self.mode)(ord(" ") if key == "editar" else 10)
+            elif kind == "stats_period":
+                if not (click or double):
+                    continue
+                self.st_kind, self.st_at, self.st_scroll = hit[5], hit[6], 0
+            elif kind == "stats":
+                if not (up or down):
+                    continue
+                self.st_scroll = max(0, self.st_scroll + (-3 if up else 3))
             elif not (click or double):
                 continue
             elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sincronizar", "editar"):
@@ -1186,6 +1334,28 @@ class UI:
 
     key_faixas = key_bandas = key_albuns = key_menu
 
+    def key_stats(self, k):
+        if k in (27, ord("f")):
+            self.mode = "fila"
+        elif k in (curses.KEY_UP, ord("k")):
+            self.st_scroll = max(0, self.st_scroll - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.st_scroll += 1  # o limite é ajustado ao desenhar
+        elif k == curses.KEY_PPAGE:
+            self.st_scroll = max(0, self.st_scroll - 10)
+        elif k == curses.KEY_NPAGE:
+            self.st_scroll += 10
+        elif k == curses.KEY_HOME:
+            self.st_scroll = 0
+        elif k == ord("p"):
+            order = ["all", "year", "month"]
+            self.st_kind, self.st_scroll = order[(order.index(self.st_kind) + 1) % 3], 0
+        elif k in (ord("["), ord("]")):
+            self.st_move(-1 if k == ord("[") else 1)
+        elif k in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l")):
+            self.st_list += -1 if k in (curses.KEY_LEFT, ord("h")) else 1
+            self.st_scroll = 0
+
     def open_menu_for_current(self):
         """f: abre a aba da faixa/banda/álbum que está tocando, já com ela selecionada."""
         cur = self.current_item()
@@ -1239,7 +1409,7 @@ class UI:
             if k == ord("y") and self.mode in [t for t, _ in TABS] and self.mode != "fila":
                 self.youtube()  # buscar no YouTube funciona em qualquer aba
                 continue
-            if self.mode in ("faixas", "bandas", "albuns", "youtube", "album") and \
+            if self.mode in ("faixas", "bandas", "albuns", "youtube", "album", "stats") and \
                     k in (ord("s"), ord("r"), ord("+"), ord("="), ord("-")):
                 # aleatório, repetir e volume valem em qualquer aba (as teclas aparecem no cartão de cima)
                 if k == ord("s"):

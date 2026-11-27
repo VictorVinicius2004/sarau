@@ -27,6 +27,9 @@ A escolha fica salva. Para voltar ao inglês, use `sarau --lang en`.
 - **Letras** do [LRCLIB](https://lrclib.net), em estilo karaokê quando a letra tem os tempos. Dá para
   escrever, ajustar o atraso e sincronizar à mão.
 - **Barras de áudio** que acompanham a música, dos graves aos agudos.
+- **Estatísticas de escuta:** a aba Estatísticas mostra quantas horas você já passou ouvindo música (no total, por ano e por mês,
+  inclusive os passados) e as músicas, bandas e álbuns que você mais ouviu em cada período. Barras mostram uma
+  retrospectiva, ano a ano ou mês a mês: `p` alterna entre total, ano e mês, e `[`/`]` voltam e avançam. Só conta o tempo em que a música está tocando (pausa e pulo para a frente não contam).
 - **Controles de mídia:** as teclas de mídia, os botões do fone sem fio e o controle de mídia da barra de tarefas e
   da tela de bloqueio (com a capa do álbum) controlam o sarau, como qualquer outro player.
 - **Downloads** (do YouTube, pelo yt-dlp): uma música por vez, ou um álbum inteiro. No álbum inteiro, só as músicas que você
@@ -121,7 +124,7 @@ Dentro do programa, aperte **`?`** para ver todos os atalhos da aba atual. Os pr
 
 | Tecla | O que faz |
 |---|---|
-| `Tab` / `Shift+Tab` | troca de aba (Fila, Faixas, Bandas, Álbuns, Baixar) |
+| `Tab` / `Shift+Tab` | troca de aba (Fila, Faixas, Bandas, Álbuns, Estatísticas, Baixar) |
 | `Enter` | toca a música, faixa, banda ou álbum selecionado |
 | `espaço`, `n`, `p` | pausa, próxima, anterior |
 | `/` | filtra a fila |
@@ -183,7 +186,7 @@ são tocados. `-y` pula a confirmação.
 
 ## Onde ficam os dados
 
-Faixas, banda e álbum de cada música, letras e capas ficam em `~/.local/share/sarau/` (ou em
+Faixas, banda e álbum de cada música, estatísticas de escuta (`stats.json`), letras e capas ficam em `~/.local/share/sarau/` (ou em
 `$XDG_DATA_HOME/sarau/`). Os arquivos de música são renomeados para `Banda - Álbum - Música.mp3`.
 
 A pasta de músicas e o idioma ficam salvos em `~/.config/sarau/config.json`. Para trocar a pasta de músicas, use

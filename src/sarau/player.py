@@ -22,6 +22,7 @@ from .library import load_state, move_to_trash, safe_filename, save_state
 from .meta import _meta_cache, norm
 from .lyrics import lyrics_path
 from .musicbrainz import identify
+from .stats import MAX_STEP, Stats
 
 
 REPEAT_MODES = ["desligado", "fila", "música"]  # valores internos (salvos); o texto na tela é REPEAT_LABELS
@@ -193,6 +194,7 @@ class Player:
         self.volume = 100
         self.finished = False
         self.stopped = False    # abriu sem tocar nada (até escolher uma música ou faixa)
+        self.stats = Stats()    # tempo ouvido e mais ouvidas
         self.mpv = NullMpv() if headless else Mpv(self.on_event)
         if headless:
             return
@@ -217,6 +219,7 @@ class Player:
                 v = ev.get("data")
                 p = ev.get("name")
                 if p == "time-pos":
+                    self.count_listened((v or 0.0) - self.time)
                     self.time = v or 0.0
                     self.time_wall = time.monotonic()
                 elif p == "duration":
@@ -227,6 +230,13 @@ class Player:
                     self.volume = int(round(v))
             elif name == "end-file" and ev.get("reason") in ("eof", "error"):
                 self.advance(auto=True)
+
+    def count_listened(self, step):
+        """A posição andou step segundos: soma às estatísticas (pulos com seek não contam)."""
+        cur = self.current()
+        if self.paused or self.stopped or self.finished or cur is None or not 0 < step <= MAX_STEP:
+            return
+        self.stats.add(step, self.name(cur), self.artist(cur), self.album(cur), self.duration)
 
     # --- reprodução ---
     def current(self):
@@ -248,6 +258,7 @@ class Player:
             self.finished = self.stopped = False
             self.time = self.duration = 0.0
             self.time_wall = time.monotonic()
+            self.stats.new_play()
             self.mpv.cmd("loadfile", self.songs[self.current()], "replace")
             self.mpv.cmd("set_property", "pause", False)
 

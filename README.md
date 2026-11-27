@@ -19,6 +19,9 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
 - **Lyrics** from [LRCLIB](https://lrclib.net), karaoke style when the lyrics have timing. You can write them,
   shift their timing and sync them by hand.
 - **Audio bars** that follow the music, from bass to treble.
+- **Listening stats:** the Stats tab shows how many hours you've spent listening (all time, per year and per month,
+  past ones too) and your most listened songs, artists and albums in each period. Bars show a retrospective,
+  year by year or month by month: `p` switches between all time, year and month, and `[`/`]` go back and forward. Only the time a song is actually playing counts (pauses and skipping ahead don't).
 - **Media controls:** the media keys, your wireless headphones' buttons and the media player in the taskbar and on
   the lock screen (with the album cover) control sarau, like any other music player.
 - **Downloads** (from YouTube, with yt-dlp): one song at a time, or a whole album. For a whole album, only the songs you don't have
@@ -116,7 +119,7 @@ Inside the program, press **`?`** to see every shortcut of the current tab. The 
 
 | Key | What it does |
 |---|---|
-| `Tab` / `Shift+Tab` | switches tab (Queue, Playlists, Artists, Albums, Download) |
+| `Tab` / `Shift+Tab` | switches tab (Queue, Playlists, Artists, Albums, Stats, Download) |
 | `Enter` | plays the selected song, playlist, artist or album |
 | `space`, `n`, `p` | pause, next, previous |
 | `/` | filters the queue |
@@ -202,7 +205,7 @@ touched. `-y` skips the confirmation.
 
 ## Where the data lives
 
-Playlists, each song's artist and album, lyrics and covers are kept in `~/.local/share/sarau/` (or
+Playlists, each song's artist and album, listening stats (`stats.json`), lyrics and covers are kept in `~/.local/share/sarau/` (or
 `$XDG_DATA_HOME/sarau/`). Song files are renamed to `Artist - Album - Song.mp3`.
 
 The music folder and the language are saved in `~/.config/sarau/config.json`. To change the music folder, use

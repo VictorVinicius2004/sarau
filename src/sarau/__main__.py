@@ -89,7 +89,7 @@ def main():
     un.add_argument("--uninstall", action="store_true",
                     help=_("remove sarau, its data and settings (your music files are never deleted)"))
     un.add_argument("--keep-playlists", action="store_true",
-                    help=_("keep playlists, song order and the artist/album of each song"))
+                    help=_("keep playlists, song order, the artist/album of each song and the listening stats"))
     un.add_argument("--keep-lyrics", action="store_true", help=_("keep the saved lyrics"))
     un.add_argument("--keep-covers", action="store_true", help=_("keep the downloaded album covers"))
     un.add_argument("--keep-settings", action="store_true",
@@ -203,6 +203,7 @@ def main():
             sys.stdout.write(KITTY_CLEAR)
             sys.stdout.flush()
         pl.mpv.close()
+        pl.stats.save()
 
 
 if __name__ == "__main__":
