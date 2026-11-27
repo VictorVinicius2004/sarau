@@ -1,0 +1,242 @@
+# sarau
+
+*[Leia em português](README.pt-BR.md)*
+
+A terminal music player written in Python with curses, using [mpv](https://mpv.io) to play.
+It plays the songs in a folder and organizes everything by artist and album on its own. It also shows the album
+cover and synced lyrics, and downloads songs from YouTube (with [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
+
+![sarau playing a song, with the album cover, synced lyrics, audio bars and the queue](docs/screenshot-queue.png)
+
+<sub>The music in the screenshot is freely licensed — see [Screenshot credits](#screenshot-credits).</sub>
+
+## Features
+
+- **Queue, playlists, artists and albums.** You create your own playlists. Artists and albums are built from the
+  files' tags or from [MusicBrainz](https://musicbrainz.org), and albums play in disc order.
+- **Album covers.** In Konsole, kitty, WezTerm and Ghostty the cover is shown as a real image. In other terminals
+  and in tmux it's drawn with characters. Covers come from the [Cover Art Archive](https://coverartarchive.org).
+- **Lyrics** from [LRCLIB](https://lrclib.net), karaoke style when the lyrics have timing. You can write them,
+  shift their timing and sync them by hand.
+- **Audio bars** that follow the music, from bass to treble.
+- **Media controls:** the media keys, your wireless headphones' buttons and the media player in the taskbar and on
+  the lock screen (with the album cover) control sarau, like any other music player.
+- **Downloads** (from YouTube, with yt-dlp): one song at a time, or a whole album. For a whole album, only the songs you don't have
+  yet are downloaded.
+- **Export and import song lists** as text, to take your songs and playlists to another computer.
+- Filtering, selecting many songs at once, deleting to the trash, mouse support.
+- **Interface in English or Portuguese**, and other languages can be added (see [Languages](#languages)).
+
+## Installation
+
+Works on any Linux with Python 3.9 or newer.
+
+```sh
+git clone https://github.com/VictorVinicius2004/sarau.git
+cd sarau
+./install.sh
+```
+
+`install.sh` detects your package manager (pacman, apt, dnf, zypper, xbps, apk or emerge) and asks before
+installing the dependencies with `sudo`. Then it copies `sarau` to `~/.local/bin`, which needs no root. On Debian
+and Ubuntu the repositories' yt-dlp is usually too old for today's YouTube, so the installer offers to download the
+official build to `~/.local/bin`. sarau itself keeps that build up to date when YouTube changes.
+
+| Option | What it does |
+|---|---|
+| `--link` | creates a link instead of a copy (for people who edit the code and update with `git pull`) |
+| `--no-deps` | only installs `sarau` |
+| `--dry-run` | shows what it would do, without changing anything |
+| `-y` | doesn't ask anything |
+| `--uninstall` | removes only the `sarau` command (to remove its data too, see [Uninstalling](#uninstalling)) |
+
+### Dependencies
+
+| Program | What for | Required? |
+|---|---|---|
+| **mpv** | playing the songs | yes |
+| **ffmpeg** (ffprobe) | song durations and audio bars | no |
+| **yt-dlp** | downloading from YouTube | no |
+| **Pillow** | album covers | no |
+| **numpy** | audio bars | no |
+| **dbus-python** and **PyGObject** | media keys, headphone buttons, taskbar and lock screen controls | no |
+
+Without an optional program, only the feature that needs it is turned off.
+
+To install them by hand on Arch Linux:
+
+```sh
+sudo pacman -S mpv ffmpeg yt-dlp python-pillow python-numpy python-dbus python-gobject
+```
+
+## Quick start
+
+1. **Install it** (see above) and open a terminal.
+2. **Run `sarau`.** The first time, it asks where your music folder is. Press Enter to use the suggested one, or
+   type another path.
+3. **Get some music.** If the folder already has songs, they show up right away, organized by artist and album.
+   If it's empty, sarau opens on the Download tab: press `/` to search for a song, or `A` to download a whole album,
+   and press Enter on a result.
+4. **Play.** On the Playlists, Artists or Albums tab, choose with `↑`/`↓` and press Enter. `space` pauses, `n` and
+   `p` go to the next and previous song.
+5. **Make a playlist.** In the queue, mark songs with `m` and press `a` to add them to a new or existing playlist.
+6. **See the lyrics.** Press `l` while a song plays. If it has no lyrics yet, press `b` to search for them.
+7. **Need help?** Press `?` on any tab to see all its shortcuts. `q` quits.
+
+## First run
+
+sarau has no fixed music folder. The first time you open it, it asks which folder to use (it suggests your
+system's music folder, such as `~/Music`; press Enter to accept it or type another path). The folder is created if
+it doesn't exist, and the choice is saved.
+
+You don't need any songs to start: with an empty folder, sarau opens on the Download tab, where you can search for a
+song (`/`) or download a whole album (`A`). You can also fill it from a list with `sarau --import FILE`.
+
+To choose or change the music folder from the command line:
+
+```sh
+sarau --music-dir ~/Music   # sets the default folder (it is remembered) and opens sarau
+sarau ~/OtherFolder         # uses another folder only this time
+```
+
+If you pass a folder before choosing any default, that folder becomes the default.
+
+## Usage
+
+```sh
+sarau                       # opens your music folder on the Playlists tab, without playing
+sarau ~/OtherFolder         # another folder, only this time
+sarau -f "My playlist"      # starts playing a playlist
+sarau -b "system of"        # only one artist (part of the name is enough)
+sarau -l toxicity           # only one album
+sarau -a                    # shuffle mode
+```
+
+Inside the program, press **`?`** to see every shortcut of the current tab. The main ones:
+
+| Key | What it does |
+|---|---|
+| `Tab` / `Shift+Tab` | switches tab (Queue, Playlists, Artists, Albums, Download) |
+| `Enter` | plays the selected song, playlist, artist or album |
+| `space`, `n`, `p` | pause, next, previous |
+| `/` | filters the queue |
+| `m` / `M` | marks one song / all visible songs |
+| `a` | adds the marked songs to a playlist |
+| `Del` | sends the marked songs to the trash |
+| `l`, `b`, `t` | shows the lyrics, searches for lyrics, syncs them by hand |
+| `y` | searches YouTube for a song |
+| `A` (on the Download tab) | downloads a whole album |
+| `q` | quits |
+
+### Export and import
+
+```sh
+sarau --export all -o songs.txt            # every song
+sarau --export "My playlist" -o list.txt   # a playlist, an album or an artist
+sarau --import songs.txt                   # downloads the missing songs and creates or completes the playlists
+```
+
+The file has one song per line. The album and the duration are optional, so you can write a list by hand:
+
+```
+# playlist: Heavy Rock
+Metallica - Metallica - Enter Sandman [5:31]
+Nirvana - Lithium
+```
+
+The lines after `# playlist: Name` go to that playlist. Other lines starting with `#` are ignored.
+Close sarau before importing.
+
+## Languages
+
+The interface is in English. To change it, run once:
+
+```sh
+sarau --lang pt       # Portuguese (Brazil)
+sarau --lang en       # back to English
+sarau --lang list     # shows the installed languages
+```
+
+The choice is saved in `~/.config/sarau/config.json`. The `SARAU_LANG` environment variable also works
+(e.g. `SARAU_LANG=pt sarau`).
+
+### Adding a language
+
+Translations are JSON files in the [`lang/`](lang/) folder, one per language, named after the language code
+(`es.json`, `fr.json`, `de_DE.json`…). To create one:
+
+1. Copy `lang/pt_BR.json` to `lang/<code>.json`.
+2. Translate the **values** (on the right). The keys (on the left) are the English texts of the program and must
+   stay as they are.
+3. Keep the `{names}` between braces exactly as they are: they are filled in by the program, and in the help texts
+   they are the keys (`{Enter}`, `{space}`…).
+4. Plurals are `["singular", "plural"]`. The `"."` entry is the decimal separator and `"y"` is the first letter of
+   "yes" in your language (`y` always works too).
+5. Test it with `sarau --lang <code>`. Missing texts just show up in English.
+
+sarau looks for translations next to the program, in `~/.local/share/sarau/lang/` and in
+`/usr/share/sarau/lang/`. `install.sh` copies the `lang/` folder to `~/.local/share/sarau/lang/`.
+
+## Uninstalling
+
+```sh
+sarau --uninstall --dry-run   # shows what would be deleted, without deleting anything
+sarau --uninstall             # removes sarau and everything it created (asks before deleting)
+```
+
+`--uninstall` removes the `sarau` command, its translations, the playlists, the saved lyrics, the album covers and
+the settings. **Your music files are never deleted.** If you run it from a `git clone`, the source code folder stays
+too. To keep parts of it:
+
+| Option | What it keeps |
+|---|---|
+| `--keep-playlists` | the playlists, the song order and the artist/album of each song |
+| `--keep-lyrics` | the saved lyrics |
+| `--keep-covers` | the downloaded album covers |
+| `--keep-settings` | the language and the music folder |
+| `--keep-program` | the `sarau` command itself (to only reset its data) |
+
+yt-dlp is a separate program, so it stays unless you add `--remove-yt-dlp` (this only removes the one in
+`~/.local/bin`, never a system package). The programs installed by your package manager (mpv, ffmpeg…) are not
+touched. `-y` skips the confirmation.
+
+## Where the data lives
+
+Playlists, each song's artist and album, lyrics and covers are kept in `~/.local/share/sarau/` (or
+`$XDG_DATA_HOME/sarau/`). Song files are renamed to `Artist - Album - Song.mp3`.
+
+The music folder and the language are saved in `~/.config/sarau/config.json`. To change the music folder, use
+`sarau --music-dir FOLDER`.
+
+## Development
+
+The tests use only Python's standard library and never touch your real data or the internet:
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## Disclaimer
+
+sarau doesn't host or distribute any music. To download, it uses yt-dlp, a separate program. Downloading content
+from YouTube may go against the site's terms of service and against copyright. Only download content you have the
+right to download. Whoever uses it is responsible for how it's used.
+
+## Screenshot credits
+
+The screenshot shows freely licensed music, from the [Internet Archive](https://archive.org):
+
+- Nine Inch Nails — *The Slip* ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/))
+- Josh Woodward — *The Wake* ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/))
+- Kimiko Ishizaka — *The Open Goldberg Variations* ([CC0](https://creativecommons.org/publicdomain/zero/1.0/))
+- Brad Sucks — *Out of It* ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/))
+
+## How it was made
+
+sarau was developed with [Claude](https://claude.ai), Anthropic's AI assistant, using
+[Claude Code](https://claude.com/claude-code): the code was written by Claude from the author's requests, and the
+author tested, reviewed and decided every change.
+
+## License
+
+[MIT](LICENSE)
