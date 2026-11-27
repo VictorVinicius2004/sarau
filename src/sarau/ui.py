@@ -1,0 +1,2149 @@
+"""A tela (curses)."""
+
+import collections
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+
+try:
+    import curses
+except ImportError:
+    sys.exit("This system's Python has no curses module (sarau's screen). "
+             "Install your distribution's Python curses package (e.g. python3-curses).")
+
+try:  # para as barras que acompanham a música (opcional)
+    import numpy as np
+except ImportError:
+    np = None
+
+try:  # para desenhar a capa do álbum no terminal (opcional)
+    from PIL import Image
+except ImportError:
+    Image = None
+
+from .config import UTF8
+from .i18n import _, decimal, is_yes, _n
+from .library import install_hint
+from .meta import clean_title, _meta_cache, norm, song_meta
+from .lyrics import (
+    LRC_OFFSET,
+    LRC_TAG,
+    lyrics_candidates,
+    LYRICS_LEAD,
+    lyrics_offset,
+    lyrics_path,
+    parse_lyrics,
+    read_lyrics,
+    write_lyrics,
+)
+from .musicbrainz import album_search, album_tracks
+from .youtube import (
+    yt_download,
+    YT_NOT_OUTDATED,
+    yt_official,
+    yt_search,
+    yt_song_name,
+    ytdlp_update_cmd,
+    ytdlp_version,
+    YtDlpError,
+)
+from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
+from .player import ALL, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum
+
+
+# {tecla} aparece destacada; o resto é a descrição
+HELP = {
+    "fila": [
+        _("{space} pause   {n}/{p} next/previous   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} jump to 0%-90%   {+}/{-} volume"),
+        _("{↑}/{↓} move   {Enter} play   {K}/{J} move song (saved)   {s} shuffle   {o} A-Z order   {r} repeat"),
+        _("{m} mark/unmark song   {M} mark all visible   {a} add to playlist (the selected or the marked ones)"),
+        _("{x} remove from playlist   {Del} delete from the computer (the selected or the marked ones; they go to the trash)"),
+        _("{Esc} clears filter / marks   (tip: {/} filters, {M} marks everything left and {Del} deletes them at once)"),
+        _("{f} playlists, artists and albums   {N} new playlist"),
+        _("{i} edit song name/artist/album   {I} identify artist/album online"),
+        _("{L} write/edit lyrics   {b} search lyrics online   {B} search all missing lyrics in the playlist"),
+        _("{y} search and download from YouTube   {l} show lyrics (♫ synced, ♪ text only)   {t} sync lyrics"),
+        _("{/} filter the queue by name, artist or album ({Esc} clears the filter)   {c} back to the playing song"),
+        _("{(}/{)} lyrics late/early: shifts 0.25 s per press (saved for the song)"),
+        _("{v} turns the bars that follow the music on/off (in the top card)"),
+    ],
+    "bandas": [
+        _("{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)"),
+        _("The list on the right shows the selected artist's songs   {Esc} or {f} back to the queue"),
+    ],
+    "albuns": [
+        _("{↑}/{↓} choose   {Enter} play the album (in disc order)"),
+        _("The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue"),
+    ],
+    "adicionar": [
+        _("{↑}/{↓} move   {Enter} add   {Esc} cancel"),
+    ],
+    "youtube": [
+        _("{↑}/{↓} choose   {Enter} download (you can queue several, one after another)   {/} new search   {Esc} back"),
+        _("★ = best result (official audio when there is one)"),
+        _("{A} download a whole album: finds the album and downloads only the songs you don't have yet"),
+    ],
+    "album": [
+        _("Choose the album with {↑}/{↓} and {Enter}: its songs appear, with ✔ on the ones you already have"),
+        _("{Enter} on the song list downloads all missing ones   {/} search another album   {Esc} back"),
+    ],
+    "sincronizar": [
+        _("{Enter} marks the start of the highlighted line   {Backspace} undo   {space} pause   {←}/{→} -/+5s   {Esc} cancel"),
+        _("Tip: press Enter when the singer starts the line; at the end the lyrics are saved automatically"),
+    ],
+    "busca": [
+        _("{↑}/{↓} choose result (preview on the right)   {Enter} save these lyrics   {/} search another text"),
+        _("{Esc} cancel"),
+    ],
+    "faixas": [
+        _("{↑}/{↓} move   {Enter} play   {N} new playlist   (on your playlists: {e} choose songs   {R} rename   {d} delete)"),
+        _("Artists and albums are created automatically from the songs' information   {Esc} back to the queue"),
+    ],
+    "editar": [
+        _("{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel"),
+    ],
+}
+
+
+TABS = [("fila", _("Queue")), ("faixas", _("Playlists")), ("bandas", _("Artists")),
+        ("albuns", _("Albums")), ("youtube", _("Download"))]
+TAB_OF = {"fila": "fila", "busca": "fila", "sincronizar": "fila", "adicionar": "fila", "faixas": "faixas",
+          "editar": "faixas", "bandas": "bandas", "albuns": "albuns", "youtube": "youtube", "album": "youtube"}
+SEEK_KEYS = {curses.KEY_LEFT, curses.KEY_RIGHT} | {ord(c) for c in "0123456789,.<>"}
+EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", " ▄▆", " ▆▄"]  # ícone da música tocando
+
+# linha de atalhos no rodapé (o resto fica na ajuda, tecla ?)
+FOOTER = {
+    "fila": _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit"),
+    "faixas": _("{↑}/{↓} choose  {Enter} play  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help"),
+    "bandas": _("{↑}/{↓} choose  {Enter} play this artist  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "albuns": _("{↑}/{↓} choose  {Enter} play this album  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "youtube": _("{/} search  {A} download album  {↑}/{↓} choose  {Enter} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "album": _("{↑}/{↓} choose  {Enter} open album / download the missing ones  {/} another album  {Esc} back  {?} help"),
+    "busca": _("{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel"),
+    "sincronizar": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
+    "adicionar": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
+    "editar": _("{↑}/{↓} move  {space} mark/unmark  {Enter} save  {Esc} cancel"),
+}
+LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by hand  {u}/{d} scroll  {b} search  {?} help")
+HELP_GERAL = [
+    _("{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit"),
+    _("{s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)"),
+    _("Mouse: click selects · double click plays · wheel scrolls the list · click on the progress bar seeks"),
+    _("       click ⇄ / ↻ toggles shuffle / changes repeat · click ▶ pauses"),
+]
+
+
+def rgb256(rgb):
+    """Cor RGB -> cor mais próxima da paleta de 256 cores do terminal."""
+    levels = (0, 95, 135, 175, 215, 255)
+    idx = [min(range(6), key=lambda i: abs(levels[i] - c)) for c in rgb]
+    cube = tuple(levels[i] for i in idx)
+    gray_i = max(0, min(23, round((sum(rgb) / 3 - 8) / 10)))
+    gray = 8 + 10 * gray_i
+    dist = lambda a: sum((x - y) ** 2 for x, y in zip(a, rgb))
+    if dist((gray,) * 3) < dist(cube):
+        return 232 + gray_i
+    return 16 + 36 * idx[0] + 6 * idx[1] + idx[2]
+
+
+def result_text(r):
+    return (r.get("syncedLyrics") or r.get("plainLyrics") or "").strip()
+
+
+class UI:
+    def __init__(self, scr, pl):
+        self.scr, self.pl = scr, pl
+        self.mcur = {"faixas": 0, "bandas": 0, "albuns": 0}  # cursor de cada aba de menu
+        self.help_open = False
+        self.filter, self.filter_typing = "", False  # filtro da fila (/)
+        self.vis = []           # posições da fila visíveis com o filtro
+        self.hits = []          # áreas clicáveis da última tela desenhada
+        self.covers, self.cover_queue, self.cover_busy = {}, collections.deque(), False
+        self.art_cache = {}
+        self.gfx = Image is not None and graphics_supported()  # capa como imagem de verdade
+        self.img_want, self.img_shown, self.img_seq, self.img_sent = [], None, {}, 0.0
+        self.cell_px = cell_pixels() if self.gfx else None
+        self.spec = Spectrum() if np is not None and shutil.which("ffmpeg") else None
+        self.show_viz = True    # barras que acompanham a música, no card (tecla v)
+        self.viz, self.viz_at, self.viz_on_screen = None, 0.0, False
+        self.mode = "youtube" if not pl.manual else "faixas" if pl.stopped else "fila"
+        self.scroll = {"fila": 0, "faixas": 0, "editar": 0, "adicionar": 0, "busca": 0, "youtube": 0,
+                       "sincronizar": 0, "album": 0}
+        # baixar álbum: busca, resultados, cursor, álbum aberto (com as faixas) e cursor da lista de álbuns
+        self.alq, self.alstate, self.alres, self.alcur, self.alpick, self.alback = "", "", [], 0, None, 0
+        self.ecur = 0           # cursor no editor
+        self.esel = set()       # músicas marcadas no editor
+        self.ename = None       # faixa sendo editada
+        self.msg, self.msg_t = "", 0
+        self.acur = 0           # cursor no menu "adicionar à faixa"
+        self.asongs = []        # músicas sendo adicionadas a uma faixa
+        self.marked = set()     # músicas marcadas na fila (m / M)
+        self.show_lyrics = False
+        self.lyr_song = None    # música cuja letra está carregada
+        self.lyr = ([], False)  # (linhas, sincronizada?)
+        self.lyr_scroll = 0
+        self.lyr_offset = 0.0   # ajuste de tempo da letra exibida (s; positivo = mais cedo)
+        self.bsong = None       # música da busca individual
+        self.bres = []          # resultados da busca
+        self.bcur = 0
+        self.bstate = ""        # "buscando", mensagem de erro, ou ""
+        self.batch = None       # busca em lote em andamento (dict) ou None
+        self.sync = None        # sincronização manual da letra
+        self.yquery = ""        # busca no YouTube
+        self.yres = []
+        self.ycur = 0
+        self.ystate = ""
+        self.dl = {"queue": [], "cur": None, "pct": "", "running": False, "done": []}  # downloads
+        # yt-dlp falhou: perguntar se atualiza. "ask" pergunta; "updating" atualizando;
+        # "no" o usuário recusou ou não adiantou; "done" já atualizou nesta sessão.
+        self.yt_fix, self.yt_fix_state = None, "ask"
+
+    def say(self, text):
+        self.msg, self.msg_t = text, time.time()
+
+    # ================= aparência =================
+    def setup_colors(self):
+        curses.curs_set(0)
+        curses.use_default_colors()
+        rich = curses.COLORS >= 256
+        if rich:
+            self.P = dict(acc=81, green=114, yel=221, red=203, text=252, white=231, dim=245,
+                          faint=241, border=239, selbg=237, tabbg=236, tabfg=16, artbg=235)
+        else:  # terminal com poucas cores
+            self.P = dict(acc=curses.COLOR_CYAN, green=curses.COLOR_GREEN, yel=curses.COLOR_YELLOW,
+                          red=curses.COLOR_RED, text=-1, white=curses.COLOR_WHITE, dim=-1, faint=-1,
+                          border=-1, selbg=curses.COLOR_BLUE, tabbg=-1, tabfg=curses.COLOR_BLACK, artbg=-1)
+        self.art_ok = rich and Image is not None
+        self.pairs, self.next_pair, self.pairs_full = {}, 1, False
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS)
+            curses.mouseinterval(180)
+        except curses.error:
+            pass
+
+    def col(self, fg=-1, bg=-1, bold=False):
+        """Atributo de cor (fg, bg) — cria o par de cores na primeira vez (máx. 255 pares)."""
+        n = self.pairs.get((fg, bg))
+        if n is None:
+            if self.next_pair > 255:
+                self.pairs_full, n = True, 0
+            else:
+                n = self.next_pair
+                try:
+                    curses.init_pair(n, fg, bg)
+                except curses.error:
+                    n = 0
+                self.pairs[(fg, bg)] = n
+                self.next_pair += 1
+        return curses.color_pair(n) | (curses.A_BOLD if bold else 0)
+
+    def put(self, y, x, s, a=0, maxw=None):
+        h, w = self.scr.getmaxyx()
+        if not 0 <= y < h or x >= w or x < 0:
+            return
+        n = w - x - (1 if y == h - 1 else 0)  # o canto inferior direito não pode ser escrito
+        if maxw is not None:
+            n = min(n, maxw)
+        if n > 0:
+            try:
+                self.scr.addnstr(y, x, s, n, a)
+            except curses.error:
+                pass
+
+    def put_help(self, y, x, text, maxw=None, bg=-1):
+        """Linha de atalhos: {tecla} em destaque, descrição mais apagada."""
+        h, w = self.scr.getmaxyx()
+        limit = x + (maxw if maxw is not None else w - x - 1)
+        for n, part in enumerate(re.split(r"\{([^}]*)\}", text)):
+            if x >= limit:
+                break
+            attr = self.col(self.P["acc"], bg, bold=True) if n % 2 else self.col(self.P["dim"], bg)
+            self.put(y, x, part, attr, maxw=limit - x)
+            x += len(part)
+
+    def box(self, y, x, h, w, title="", right="", focus=True):
+        if h < 2 or w < 4:
+            return
+        b = self.col(self.P["acc"] if focus else self.P["border"])
+        self.put(y, x, "╭" + "─" * (w - 2) + "╮", b)
+        for r in range(1, h - 1):
+            self.put(y + r, x, "│", b)
+            self.put(y + r, x + w - 1, "│", b)
+        self.put(y + h - 1, x, "╰" + "─" * (w - 2) + "╯", b)
+        if title:
+            self.put(y, x + 2, f" {title} ", self.col(self.P["white"] if focus else self.P["dim"], bold=True),
+                     maxw=w - 4)
+        if right:
+            rt = f" {right} "
+            if len(rt) < w - len(title) - 8:
+                self.put(y, x + w - 2 - len(rt), rt, self.col(self.P["dim"]))
+
+    def center(self, y, x, w, text, attr):
+        text = text[:w]
+        self.put(y, x + max(0, (w - len(text)) // 2), text, attr)
+
+    @staticmethod
+    def fit(s, n):
+        s = s or ""
+        if n <= 0:
+            return ""
+        return (s if len(s) <= n else s[:max(0, n - 1)] + "…").ljust(n)
+
+    def draw_rows(self, y, x, h, w, rows, cursor, key):
+        """Lista com rolagem. rows: [[(texto, cor, negrito), ...], ...]. Guarda a área para o mouse."""
+        sc = self.scroll.get(key, 0)
+        if cursor < sc:
+            sc = cursor
+        elif cursor >= sc + h:
+            sc = cursor - h + 1
+        sc = max(0, min(sc, max(0, len(rows) - h)))
+        self.scroll[key] = sc
+        self.hits.append(("list", y, y + h - 1, x, x + w - 1, key, sc, len(rows)))
+        for r in range(h):
+            i = sc + r
+            if i >= len(rows):
+                break
+            bg = self.P["selbg"] if i == cursor else -1
+            cx = x
+            for text, fg, bold in rows[i]:
+                if cx >= x + w:
+                    break
+                self.put(y + r, cx, text, self.col(fg, bg, bold), maxw=x + w - cx)
+                cx += len(text)
+            if bg != -1 and cx < x + w:
+                self.put(y + r, cx, " " * (x + w - cx), self.col(-1, bg))
+        if len(rows) > h:  # barra de rolagem
+            bar_y = y + int((h - 1) * sc / max(1, len(rows) - h))
+            for r in range(h):
+                self.put(y + r, x + w, "┃" if y + r == bar_y else "│",
+                         self.col(self.P["acc"] if y + r == bar_y else self.P["border"]))
+
+    # ================= tela =================
+    def body_mode(self):
+        return {"sincronizar": "fila", "bandas": "menu", "albuns": "menu", "faixas": "menu"}.get(self.mode, self.mode)
+
+    def draw(self):
+        scr, pl = self.scr, self.pl
+        if self.pairs_full:
+            self.pairs, self.next_pair, self.pairs_full = {}, 1, False
+        scr.erase()
+        h, w = scr.getmaxyx()
+        self.hits = []
+        self.img_want = []
+        if h < 14 or w < 60:
+            for n, line in enumerate((_("Window too small."),
+                                      _("Make it at least"), _("60×14."))):
+                self.put(n, 0, line)
+            scr.refresh()
+            self.sync_images()
+            return
+        while pl.notices:
+            self.say(pl.notices.pop(0))
+        with pl.lock:
+            self.draw_tabs(w)
+            card_h = self.draw_card(1, w, h)
+            top, bottom = 1 + card_h, h - 2
+            main_h = bottom - top
+            side = ((self.mode == "fila" and self.show_lyrics) or self.mode in ("busca", "sincronizar")
+                    or (self.mode in ("faixas", "bandas", "albuns", "youtube", "album") and w >= 90))
+            rw = 0
+            if side:
+                rw = max(34, min(w // 2, w - 44)) if self.mode in ("fila", "busca", "sincronizar") else max(34, w * 2 // 5)
+            lw = w - rw
+            getattr(self, "body_" + self.body_mode())(top, 0, main_h, lw)
+            if side:
+                self.draw_side(top, lw, main_h, rw)
+        self.draw_footer(h, w)
+        if self.help_open:
+            self.draw_help_overlay(h, w)
+            self.img_want = []  # a imagem ficaria por cima da ajuda
+        scr.refresh()
+        self.sync_images()
+
+    def sync_images(self):
+        """Mostra as capas pedidas neste desenho. Reenvia quando algo mudou e, de tempos em tempos,
+        mesmo sem mudança: alguns terminais (o Konsole) às vezes deslocam a imagem para cima, e
+        recolocá-la a devolve ao lugar."""
+        if not self.gfx or (not self.img_want and not self.img_shown):
+            return
+        if self.img_want == self.img_shown and time.monotonic() - self.img_sent < 2:
+            return
+        out = [KITTY_CLEAR]
+        for path, y, x, cols, rows in self.img_want:
+            key = (path, cols, rows)
+            if key not in self.img_seq:
+                try:
+                    self.img_seq[key] = kitty_image(path, cols, rows, self.cell_px)
+                except Exception:  # imagem corrompida etc.
+                    self.img_seq[key] = None
+            if self.img_seq[key]:
+                out.append(f"\0337\033[{y + 1};{x + 1}H" + self.img_seq[key])
+        sys.stdout.write("".join(out))
+        sys.stdout.flush()
+        self.img_shown, self.img_sent = self.img_want, time.monotonic()
+
+    def clear_images(self):
+        """Apaga as imagens (antes de sair ou de abrir outro programa) e faz redesenhar depois."""
+        if self.gfx:
+            sys.stdout.write(KITTY_CLEAR)
+            sys.stdout.flush()
+        self.img_shown = None
+
+    def draw_tabs(self, w):
+        P = self.P
+        self.put(0, 0, " " * w, self.col(-1, P["tabbg"]))
+        self.put(0, 1, " ♫ sarau ", self.col(P["tabfg"], P["acc"], bold=True))
+        x = 12
+        active = TAB_OF.get(self.mode, "fila")
+        for key, label in TABS:
+            t = f" {label} "
+            attr = self.col(P["acc"], P["selbg"], bold=True) if key == active else self.col(P["dim"], P["tabbg"])
+            self.put(0, x, t, attr)
+            self.hits.append(("tab", 0, 0, x, x + len(t) - 1, key))
+            x += len(t) + 1
+        for hint in (_("{Tab} switch tab   {?} help "),
+                     _("{?} help ")):  # a maior dica que couber
+            hw = len(re.sub(r"[{}]", "", hint))
+            if x + 2 + hw <= w:
+                self.put_help(0, w - hw - 1, hint, bg=P["tabbg"])
+                break
+
+    def draw_card(self, y, w, h):
+        """Cartão 'tocando agora': capa, nome, banda/álbum, progresso e estado."""
+        pl, P = self.pl, self.P
+        compact = h < 26
+        art = self.art_ok and not compact and w >= 80
+        ch = 10 if art else (5 if compact else 7)
+        cur = pl.current()
+        m = pl.meta.get(cur) or {}
+        icon, icol = (("■", P["dim"]) if pl.stopped or pl.finished else ("⏸", P["yel"]) if pl.paused
+                      else ("▶", P["green"]))
+        state = _("Nothing playing") if pl.stopped else _("Paused") if pl.paused else \
+            (_("End of queue") if pl.finished else _("Now playing"))
+        self.box(y, 0, ch, w, state, right="" if pl.stopped else
+                 _("song {pos} of {total}", pos=pl.pos + 1, total=len(pl.order)))
+        x = 2
+        if art:
+            self.draw_art(y + 1, 2, 16, 8, None if pl.stopped else self.cover_for(cur))
+            x = 20
+        iw = w - x - 2
+        self.viz_on_screen = False
+        vw = self.draw_viz(y + 1, x + iw, 3 if art else 2, iw, cur) if not (compact or pl.stopped) else 0
+        tw = iw - vw  # largura para o nome e a banda
+        sub = "  ·  ".join(v for v in (pl.artist(cur), pl.album(cur), m.get("year")) if v) or \
+            _("unknown artist and album")
+        if pl.stopped:
+            sub = _("choose a playlist, artist or album and press Enter (or space to play the queue)") if pl.manual else \
+                _("no songs yet — download some on the Download tab")
+        lines = {"title": 1, "sub": 2, "bar": 4, "chips": 6, "src": 7} if art else \
+            ({"title": 1, "sub": 1, "bar": 2, "chips": 3, "src": 3} if compact else
+             {"title": 1, "sub": 2, "bar": 3, "chips": 4, "src": 5})
+        self.put(y + lines["title"], x, f"{icon} ", self.col(icol, bold=True))
+        self.hits.append(("pause", y + lines["title"], y + lines["title"], x, x + 1))
+        title = _("No song playing") if pl.stopped else pl.name(cur)
+        self.put(y + lines["title"], x + 2, title, self.col(P["white"], bold=True), maxw=tw - 2)
+        if compact:
+            self.put(y + 1, x + 4 + len(title), "  " + sub, self.col(P["acc"]), maxw=max(0, iw - len(title) - 4))
+        else:
+            self.put(y + lines["sub"], x + 2, sub, self.col(P["acc"]), maxw=tw - 2)
+        # barra de progresso
+        by = y + lines["bar"]
+        t0, t1 = fmt(pl.time), fmt(pl.duration)
+        bw = max(10, iw - len(t0) - len(t1) - 6)
+        frac = min(1, pl.time / pl.duration) if pl.duration else 0
+        filled = int(bw * frac)
+        bx = x + 2 + len(t0) + 1
+        self.put(by, x + 2, t0, self.col(P["text"]))
+        self.put(by, bx, "━" * filled, self.col(P["acc"], bold=True))
+        self.put(by, bx + filled, "●", self.col(P["white"], bold=True))
+        self.put(by, bx + filled + 1, "─" * max(0, bw - filled - 1), self.col(P["faint"]))
+        self.put(by, bx + bw + 1, t1, self.col(P["dim"]))
+        self.hits.append(("seek", by, by, bx, bx + bw - 1))
+        # estado: aleatório, repetir, volume
+        cy, cx = y + lines["chips"], x + 2
+        chips = [("shuffle", "⇄ " + _("shuffle"), pl.shuffle),
+                 ("repeat", "↻ " + _("repeat {mode}", mode=REPEAT_LABELS[pl.repeat]),
+                  REPEAT_MODES[pl.repeat] != "desligado")]
+        for (name, text, on), key in zip(chips, ("s", "r")):
+            self.put(cy, cx, text, self.col(P["acc"] if on else P["faint"], bold=on))
+            self.hits.append((name, cy, cy, cx, cx + len(text) - 1))
+            self.put_help(cy, cx + len(text) + 1, "{" + key + "}")  # a tecla que liga/desliga
+            cx += len(text) + 6
+        vol = max(0, min(100, pl.volume))
+        n = round(vol / 10)
+        self.put(cy, cx, "vol ", self.col(P["dim"]))
+        self.put(cy, cx + 4, "▮" * n, self.col(P["acc"]))
+        self.put(cy, cx + 4 + n, "▯" * (10 - n), self.col(P["faint"]))
+        self.put(cy, cx + 15, f"{pl.volume}%", self.col(P["dim"]))
+        self.put_help(cy, cx + 17 + len(str(pl.volume)), "{-}/{+}")
+        src = "" if pl.stopped else _("from: {what}", what=pl.label())
+        if compact:
+            self.put(cy, cx + 24 + len(str(pl.volume)), "   " + src, self.col(P["dim"]),
+                     maxw=max(0, w - cx - 27 - len(str(pl.volume))))
+        else:
+            self.put(y + lines["src"], x + 2, src, self.col(P["dim"]), maxw=iw - 2)
+        return ch
+
+    def draw_viz(self, y, right, rows, iw, cur):
+        """Barras dos graves (esquerda) aos agudos (direita), terminando na coluna 'right'.
+        Devolve a largura ocupada (0 se não desenhou)."""
+        pl, P = self.pl, self.P
+        self.viz_on_screen = False
+        if not (self.spec and self.show_viz) or iw < 70:
+            return 0
+        n = min(24, (iw // 3) // 2)
+        vw = n * 2
+        self.spec.load(pl.songs[cur])
+        now = time.monotonic()
+        dt, self.viz_at = min(0.2, now - self.viz_at), now
+        playing = not (pl.paused or pl.finished)
+        target = self.spec.bands(pl.position(), n) if playing else None
+        if target is None:
+            target = np.zeros(n)
+        prev = self.viz if self.viz is not None and len(self.viz) == n else np.zeros(n)
+        self.viz = np.maximum(target, prev - dt * 1.6)  # sobe na hora e desce aos poucos
+        self.viz_on_screen = playing or self.viz.any()
+        steps, total = " ▁▂▃▄▅▆▇█", rows * 8
+        x0 = right - vw + 1
+        for i, v in enumerate(self.viz):
+            fill = round(v * total)
+            for r in range(rows):  # r = 0 é a linha de baixo
+                part = max(0, min(8, fill - 8 * r))
+                if part:
+                    self.put(y + rows - 1 - r, x0 + 2 * i, steps[part], self.col(P["acc"]))
+        return vw + 2
+
+    def draw_art(self, y, x, cols, rows, path):
+        """Capa como imagem de verdade, se o terminal aceita; senão com meio-blocos '▀'
+        (cada célula = 2 pixels: cima e baixo)."""
+        if self.gfx and path and path != "pendente" and os.path.isfile(path):
+            for r in range(rows):
+                self.put(y + r, x, " " * cols, self.col(-1, self.P["artbg"]))
+            self.img_want.append((path, y, x, cols, rows))
+            return
+        cells = self.art_cells(path, cols, rows) if path else None
+        if not cells:
+            for r in range(rows):
+                self.put(y + r, x, " " * cols, self.col(-1, self.P["artbg"]))
+            self.put(y + rows // 2, x + cols // 2 - 1, "♫", self.col(self.P["faint"], self.P["artbg"], bold=True))
+            return
+        for r, row in enumerate(cells):
+            for c, (top, bot) in enumerate(row):
+                self.put(y + r, x + c, "▀", self.col(top, bot))
+
+    def art_cells(self, path, cols, rows):
+        key = (path, cols, rows)
+        if key not in self.art_cache:
+            try:
+                im = Image.open(path).convert("RGB").resize((cols, rows * 2), Image.LANCZOS)
+                im = im.quantize(colors=8).convert("RGB")  # poucas cores: cabem nos pares do terminal
+                px = im.load()
+                self.art_cache[key] = [[(rgb256(px[c, 2 * r]), rgb256(px[c, 2 * r + 1])) for c in range(cols)]
+                                       for r in range(rows)]
+            except Exception:  # imagem corrompida etc.
+                self.art_cache[key] = None
+        return self.art_cache[key]
+
+    def cover_for(self, idx):
+        """Caminho da capa do álbum da música (pede o download em segundo plano se ainda não tem)."""
+        m = self.pl.meta.get(idx) or {}
+        if not self.art_ok or not m.get("artist") or not m.get("album"):
+            return None
+        key = (norm(m["artist"]), norm(m["album"]))
+        st = self.covers.get(key)
+        if st is None and key not in self.covers:
+            path = cover_path(m["artist"], m["album"])
+            if os.path.exists(path):
+                self.covers[key] = path
+                if cover_small(path):  # capa antiga pequena: troca pela maior em segundo plano
+                    self.queue_cover((key, m["artist"], m["album"], m.get("rgid"), True))
+                return path
+            self.covers[key] = "pendente"
+            self.queue_cover((key, m["artist"], m["album"], m.get("rgid"), False))
+            return None
+        return st if st not in (None, "pendente") else None
+
+    def queue_cover(self, job):
+        self.cover_queue.append(job)
+        if not self.cover_busy:
+            self.cover_busy = True
+            threading.Thread(target=self.cover_worker, daemon=True).start()
+
+    def cover_worker(self):
+        while self.cover_queue:
+            key, artist, album, rgid, upgrade = self.cover_queue.pop()  # o pedido mais recente primeiro
+            try:
+                path = fetch_cover(artist, album, rgid, upgrade)
+            except (OSError, ValueError):
+                if not upgrade:
+                    self.covers.pop(key, None)  # erro de rede: tenta de novo mais tarde
+                time.sleep(5)
+                continue
+            if upgrade:  # a imagem mudou: descarta as versões já preparadas dela
+                self.img_seq = {k: v for k, v in self.img_seq.items() if k[0] != path}
+                self.art_cache = {k: v for k, v in self.art_cache.items() if k[0] != path}
+                self.img_shown = None
+            self.covers[key] = path
+        self.cover_busy = False
+
+    def draw_footer(self, h, w):
+        pl, P = self.pl, self.P
+        busy = []
+        if self.batch:
+            b = self.batch
+            busy.append("⟳ " + _("lyrics {done}/{total} ({found} found, B cancels)",
+                                 done=b["done"], total=b["total"], found=b["found"]))
+        if pl.ident:
+            busy.append("⟳ " + _("artist/album {done}/{total}",
+                                 done=pl.ident["done"], total=pl.ident["total"]))
+        if self.dl["cur"]:
+            more = len(self.dl["queue"])
+            busy.append(f"⇩ {self.dl['cur']['name']} {self.dl['pct']}" + (f" (+{more})" if more else ""))
+        x = 1
+        if busy:
+            t = "   ".join(busy)
+            self.put(h - 2, x, t, self.col(P["acc"]))
+            x += len(t) + 3
+        if self.msg and time.time() - self.msg_t < 8:
+            self.put(h - 2, x, self.msg, self.col(P["yel"], bold=True), maxw=w - x - 1)
+        if self.filter_typing:
+            self.put(h - 1, 0, " " * (w - 1))
+            label = "{/} filtrar: "
+            fx = 1 + len(label) - 2  # as chaves não aparecem
+            self.put_help(h - 1, 1, label)
+            self.put(h - 1, fx, self.filter + "▏", self.col(P["white"], bold=True))
+            self.put_help(h - 1, fx + len(self.filter) + 1, "   {Enter} confirma   {Esc} limpa   {↑}/{↓} escolhe")
+            return
+        text = FOOTER.get(self.mode, "")
+        if self.mode == "fila" and self.show_lyrics:
+            text = LYRICS_FOOTER
+        self.put_help(h - 1, 1, text)
+
+    def draw_help_overlay(self, h, w):
+        tab = TAB_OF.get(self.mode, "fila")
+        lines = HELP.get(self.mode, []) + [""] + HELP_GERAL
+        bw = min(w - 4, max(len(re.sub(r"[{}]", "", l)) for l in lines) + 6)
+        bh = min(h - 2, len(lines) + 4)
+        y, x = (h - bh) // 2, (w - bw) // 2
+        for r in range(bh):
+            self.put(y + r, x, " " * bw, self.col(-1, self.P["tabbg"]))
+        self.box(y, x, bh, bw, _("Help — {tab}", tab=dict(TABS).get(tab, "")),
+                 right=_("any key closes"))
+        for n, line in enumerate(lines[:bh - 4]):
+            self.put_help(y + 2 + n, x + 3, line, maxw=bw - 6, bg=self.P["tabbg"])
+
+    # ---------- corpo de cada modo ----------
+    def song_cols(self, w):
+        """Larguras das colunas: nome, banda, álbum."""
+        room = w - 3 - 5 - 6 - 3 - 4
+        if room < 40:
+            return int(room * 0.6), room - int(room * 0.6), 0
+        nw, aw = int(room * 0.42), int(room * 0.28)
+        return nw, aw, room - nw - aw
+
+    def song_segments(self, idx, w, lead, num="", playing=False, marked=False):
+        P, pl = self.P, self.pl
+        nw, aw, bw = self.song_cols(w)
+        m = pl.meta.get(idx)
+        artist, album = (pl.artist(idx) or "—", pl.album(idx) or "—") if m is not None else ("…", "…")
+        dur = (_meta_cache.get(pl.songs[idx]) or (0, 0, 0, 0))[3]
+        mark = self.lyrics_mark(idx)
+        segs = [(lead, P["green"], True),
+                (("✔".rjust(4) if marked else num.rjust(4)) + " ", P["yel"] if marked else P["faint"], marked),
+                (self.fit(pl.name(idx), nw) + "  ", P["green"] if playing else P["text"], playing),
+                (self.fit(artist, aw) + "  ", P["acc"] if playing else P["dim"], False)]
+        if bw:
+            segs.append((self.fit(album, bw) + "  ", P["dim"], False))
+        segs.append(((fmt(dur) if dur else "").rjust(5), P["faint"], False))
+        segs.append((mark, P["acc"], False))
+        return segs
+
+    def body_fila(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        vis = self.visible()
+        if pl.cursor not in vis and vis:
+            pl.cursor = vis[0]
+        right = _("filter: “{f}” · {n} of {total}", f=self.filter, n=len(vis),
+                  total=len(pl.order)) if self.filter else \
+            _n("{n} song", "{n} songs", len(pl.order))
+        self.marked &= set(pl.order)  # marcações de músicas que saíram da fila não valem
+        if self.marked:
+            right = "✔ " + _n("{n} marked", "{n} marked", len(self.marked)) + " · " + right
+        self.box(y, x, h, w, _("Queue · {what}", what=pl.label()), right=right)
+        iw = w - 4
+        nw, aw, bw = self.song_cols(iw)
+        head = "     #  " + _("Song").ljust(nw + 2) + _("Artist").ljust(aw + 2) + \
+            (_("Album").ljust(bw + 2) if bw else "") + " " + _("Time")
+        self.put(y + 1, x + 2, head, self.col(P["faint"], bold=True), maxw=iw)
+        eq = EQ_FRAMES[int(time.time() * 4) % len(EQ_FRAMES)] if not pl.paused else " ⏸ "
+        rows = []
+        for q in vis:
+            s = pl.order[q]
+            playing = q == pl.pos
+            rows.append(self.song_segments(s, iw, (eq if playing else "   "), str(q + 1), playing, s in self.marked))
+        self.vis = vis
+        if not rows:
+            self.center(y + 3, x + 1, w - 2, _("no song matches the filter"),
+                        self.col(P["dim"]))
+        cur = vis.index(pl.cursor) if pl.cursor in vis else 0
+        self.draw_rows(y + 2, x + 2, h - 3, iw, rows, cur, "fila")
+
+    def visible(self):
+        pl = self.pl
+        if not self.filter:
+            return list(range(len(pl.order)))
+        f = norm(self.filter)
+        return [q for q, s in enumerate(pl.order)
+                if f in norm(pl.name(s)) or f in norm(pl.artist(s)) or f in norm(pl.album(s))
+                or f in norm(pl.file_stem(s))]
+
+    def menu_items(self, mode=None):
+        pl = self.pl
+        mode = mode or self.mode
+        if mode == "bandas":
+            return [("banda", g["key"]) for g in pl.bands()]
+        if mode == "albuns":
+            return [("album", g["key"]) for g in pl.albums()]
+        return [("todas", None)] + [("faixa", n) for n in sorted(pl.lists, key=str.lower)]
+
+    def current_item(self):
+        pl = self.pl
+        if pl.view:
+            return pl.view
+        return ("faixa", pl.active) if pl.active else ("todas", None)
+
+    def total_time(self, songs):
+        """Duração somada das músicas: '42min', '2h 05min' (… enquanto as durações carregam)."""
+        total = 0
+        for i in songs:
+            dur = (_meta_cache.get(self.pl.songs[i]) or (0, 0, 0, 0))[3]
+            if not dur:
+                return "…"
+            total += dur
+        total = int(round(total))
+        h, m = total // 3600, (total % 3600) // 60
+        if h:
+            return f"{h}h {m:02d}min"
+        return f"{m}min" if m else f"{total}s"
+
+    def item_songs(self, item):
+        pl = self.pl
+        kind, key = item
+        if kind == "todas":
+            return pl.library()
+        if kind == "faixa":
+            return pl.lists.get(key, [])
+        return pl.view_songs(item)
+
+    def body_menu(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        mode = self.mode
+        items = self.menu_items(mode)
+        title = {"faixas": _("My playlists"), "bandas": _("Artists"),
+                 "albuns": _("Albums")}[mode]
+        self.box(y, x, h, w, title, right=f"{len(items)}")
+        if not items:
+            msg = (_("identifying artists and albums…") if pl.ident else
+                   _("none yet — the songs need an artist and album (press I in the queue)"))
+            self.center(y + h // 2, x + 1, w - 2, msg, self.col(P["dim"]))
+            return
+        self.mcur[mode] = max(0, min(self.mcur[mode], len(items) - 1))
+        bands = {g["key"]: g for g in pl.bands()}
+        albums = {g["key"]: g for g in pl.albums()}
+        cur_item = self.current_item()
+        rows = []
+        for item in items:
+            kind, key = item
+            active = item == cur_item and not pl.stopped
+            lead = (" ▶ " if active else "   ", P["green"], True)
+            songs = self.item_songs(item)
+            count = _n("{n} song", "{n} songs", len(songs)) + \
+                f" · {self.total_time(songs)}"
+            if kind == "todas":
+                main, info = ALL, count
+            elif kind == "faixa":
+                main, info = key, count
+            elif kind == "banda":
+                n_alb = len({a for a in albums if a[0] == key})
+                main, info = bands[key]["name"], count + " · " + _n("{n} album", "{n} albums", n_alb)
+            else:
+                g = albums[key]
+                main = g["name"]
+                info = count + f" · {g['artist']}" + (f" · {g['year']}" if g["year"] else "")
+            mw = max(10, (w - 8) // 2)
+            rows.append([lead, (self.fit(main, mw) + "  ", P["green"] if active else P["white"], True),
+                         (info, P["dim"], False)])
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.mcur[mode], mode)
+        if mode == "faixas" and len(items) == 1:
+            self.center(y + 4, x + 1, w - 2, _("press N to create your first playlist"),
+                        self.col(P["dim"]))
+
+    def body_youtube(self, y, x, h, w):
+        P = self.P
+        self.box(y, x, h, w, _("Download") + (f" · “{self.yquery}”" if self.yquery else ""),
+                 right=_n("{n} result", "{n} results", len(self.yres)) if self.yres else "")
+        if not self.yquery:
+            self.center(y + h // 2 - 1, x + 1, w - 2, _("Search for a song to download"),
+                        self.col(P["white"], bold=True))
+            self.center(y + h // 2 + 1, x + 1, w - 2, _("press / and type the artist and song (or paste a link)"),
+                        self.col(P["dim"]))
+            self.center(y + h // 2 + 2, x + 1, w - 2, _("or A to download a whole album"),
+                        self.col(P["dim"]))
+            return
+        if self.ystate:
+            self.center(y + h // 2, x + 1, w - 2, self.ystate, self.col(P["dim"]))
+            return
+        iw = w - 4
+        rows = []
+        for n, e in enumerate(self.yres):
+            official = yt_official(e, self.yquery)
+            queued = any(d["id"] == e["id"] for d in self.dl["queue"]) or (self.dl["cur"] or {}).get("id") == e["id"]
+            tw = max(10, iw - 40)
+            rows.append([(" ★ " if n == 0 else "   ", P["yel"], True),
+                         (self.fit(e.get("title"), tw) + "  ", P["white"], n == 0),
+                         (self.fit(e.get("channel") or "?", 20) + " ", P["dim"], False),
+                         (fmt(e.get("duration")).rjust(5) + "  ", P["faint"], False),
+                         ("oficial " if official else "        ", P["green"], True),
+                         ("⇩" if queued else " ", P["acc"], True)])
+        self.draw_rows(y + 1, x + 2, h - 2, iw, rows, self.ycur, "youtube")
+
+    def body_album(self, y, x, h, w):
+        P, a = self.P, self.alpick
+        if a:
+            tracks = a.get("tracks") or []
+            have = sum(1 for t in tracks if self.album_status(a, t) == "tem")
+            self.box(y, x, h, w, f"{a['credit']} · {a['album']}" + (f" ({a['year']})" if a.get("year") else ""),
+                     right=_("{have} of {n} already downloaded", have=have, n=len(tracks))
+                     if tracks else "")
+        else:
+            self.box(y, x, h, w, _("Download album · “{q}”", q=self.alq),
+                     right=_n("{n} album", "{n} albums", len(self.alres)) if self.alres else "")
+        if self.alstate:
+            self.center(y + h // 2, x + 1, w - 2, self.alstate, self.col(P["dim"]))
+            return
+        iw, rows = w - 4, []
+        if a:
+            for t in a["tracks"]:
+                st = self.album_status(a, t)
+                mark = {"tem": ("✔ " + _("have it"), P["green"]),
+                        "fila": ("⇩ " + _("queued"), P["acc"]),
+                        "baixando": ("⇩ " + _("downloading"), P["acc"])}.get(st, ("", P["dim"]))
+                rows.append([(f" {t['pos']:>2}. ", P["faint"], False),
+                             (self.fit(t["title"], max(10, iw - 24)) + "  ", P["dim"] if st else P["white"], not st),
+                             (fmt(t["dur"]).rjust(5) + "  " if t["dur"] else "       ", P["faint"], False),
+                             (mark[0], mark[1], True)])
+        else:
+            for n, r in enumerate(self.alres):
+                info = " · ".join(v for v in (r["credit"], r["year"], r["kind"]) if v)
+                rows.append([(" ★ " if n == 0 else "   ", P["yel"], True),
+                             (self.fit(r["album"], max(10, (iw - 6) // 2)) + "  ", P["white"], n == 0),
+                             (info, P["dim"], False)])
+        self.draw_rows(y + 1, x + 2, h - 2, iw, rows, self.alcur, "album")
+
+    def body_busca(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        self.box(y, x, h, w, _("Lyrics for “{song}”", song=pl.name(self.bsong)))
+        if self.bstate:
+            self.center(y + h // 2, x + 1, w - 2, self.bstate, self.col(P["dim"]))
+            return
+        rows = []
+        for n, res in enumerate(self.bres):
+            synced = bool(res.get("syncedLyrics"))
+            rows.append([(" ★ " if n == 0 else "   ", P["yel"], True),
+                         (self.fit(f"{res.get('artistName')} — {res.get('trackName')}", w - 30) + "  ", P["white"], n == 0),
+                         (fmt(res.get("duration")).rjust(5) + "  ", P["faint"], False),
+                         ("♫ " + _("synced") if synced else "♪ " + _("text only"),
+                          P["acc"] if synced else P["dim"], False)])
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.bcur, "busca")
+
+    def body_adicionar(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        songs = self.asongs
+        what = f"“{pl.name(songs[0])}”" if len(songs) == 1 else \
+            _n("{n} song", "{n} songs", len(songs))
+        self.box(y, x, h, w, _("Add {what} to a playlist", what=what))
+        rows = []
+        for name in self.add_items():
+            if name is None:
+                rows.append([("   + " + _("New playlist…"), P["yel"], True)])
+            else:
+                have = sum(1 for i in songs if i in pl.lists[name])
+                full = have == len(songs)
+                note = ("  · " + (_("already in this playlist") if len(songs) == 1 else
+                                  _("all of them are already in it"))) if full else \
+                    ("  · " + _("{have} of {n} are already in it", have=have, n=len(songs))
+                     if have else "")
+                rows.append([("   " + self.fit(name, w - 50) + "  ", P["dim"] if full else P["white"], not full),
+                             (_n("{n} song", "{n} songs", len(pl.lists[name])) + note,
+                              P["faint"], False)])
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.acur, "adicionar")
+
+    def body_editar(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        self.box(y, x, h, w, _("Songs in the playlist “{name}”", name=self.ename),
+                 right=_n("{n} marked", "{n} marked", len(self.esel)))
+        rows = []
+        for i in pl.library():
+            on = i in self.esel
+            rows.append(self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on))
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "editar")
+
+    # ---------- painel da direita ----------
+    def draw_side(self, y, x, h, w):
+        mode = self.mode
+        if mode == "fila":
+            self.draw_lyrics(y, x, h, w)
+        elif mode == "busca":
+            self.draw_preview(y, x, h, w)
+        elif mode == "sincronizar":
+            self.draw_sync(y, x, h, w)
+        elif mode in ("youtube", "album"):
+            self.draw_downloads(y, x, h, w)
+        else:
+            self.draw_item_preview(y, x, h, w)
+
+    def draw_item_preview(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        items = self.menu_items()
+        if not items:
+            self.box(y, x, h, w, "", focus=False)
+            return
+        item = items[max(0, min(self.mcur[self.mode], len(items) - 1))]
+        songs = self.item_songs(item)
+        self.box(y, x, h, w, _("Songs"), right=f"{len(songs)} · {self.total_time(songs)}", focus=False)
+        ty = y + 1
+        if item[0] == "album" and self.art_ok and songs and h >= 18:
+            self.draw_art(ty + 1, x + (w - 24) // 2, 24, 12, self.cover_for(songs[0]))
+            ty += 14
+        for n, s in enumerate(songs[:max(0, y + h - 1 - ty)]):
+            m = pl.meta.get(s) or {}
+            num = f"{m['track']:>2}." if item[0] == "album" and m.get("track") else f"{n + 1:>2}."
+            self.put(ty + n, x + 2, num + " ", self.col(P["faint"]))
+            self.put(ty + n, x + 6, pl.name(s), self.col(P["text"]), maxw=w - 8)
+
+    def draw_downloads(self, y, x, h, w):
+        P, d = self.P, self.dl
+        self.box(y, x, h, w, _("Downloads"), focus=False)
+        lines = []
+        if d["cur"]:
+            lines.append(("⇩ ", d["cur"]["name"], f"  {d['pct']}", P["acc"]))
+        for it in d["queue"]:
+            lines.append(("· ", it["name"], "  " + _("queued"), P["dim"]))
+        for ok, name in reversed(d["done"][-12:]):
+            lines.append(("✔ " if ok else "✘ ", name, "" if ok else "  " + _("error"), P["green"] if ok else P["red"]))
+        if not lines:
+            self.center(y + h // 2, x + 1, w - 2, _("nothing downloaded yet"), self.col(P["faint"]))
+        for n, (icon, name, extra, c) in enumerate(lines[:h - 2]):
+            self.put(y + 1 + n, x + 2, icon, self.col(c, bold=True))
+            self.put(y + 1 + n, x + 4, self.fit(name, w - 8 - len(extra)) + extra, self.col(P["text"]), maxw=w - 6)
+
+    def draw_lyrics(self, y, x, h, w):
+        """Letra em estilo karaokê: linha atual no meio e em destaque."""
+        pl, P = self.pl, self.P
+        if pl.stopped:
+            self.box(y, x, h, w, _("Lyrics"), focus=False)
+            self.center(y + h // 2, x + 2, w - 4, _("No song playing"), self.col(P["dim"]))
+            return
+        cur, t = pl.current(), pl.position() + LYRICS_LEAD
+        self.load_lyrics(cur)
+        entries, synced = self.lyr
+        title = _("Lyrics") + (" ♫" if synced else (" ♪ · " + _("no timing") if entries else ""))
+        if synced and self.lyr_offset:
+            title += " · " + (_("{s} s earlier", s=decimal(abs(self.lyr_offset))) if self.lyr_offset > 0
+                              else _("{s} s later", s=decimal(abs(self.lyr_offset))))
+        self.box(y, x, h, w, title, focus=False)
+        ix, iw, ih = x + 2, w - 4, h - 2
+        if not entries:
+            self.center(y + h // 2 - 1, ix, iw, _("This song has no saved lyrics"),
+                        self.col(P["dim"]))
+            hint = _("{b} search online   {L} write")
+            self.put_help(y + h // 2 + 1, ix + max(0, (iw - len(re.sub(r"[{}]", "", hint))) // 2), hint)
+            return
+        rows = []
+        for n, (_t, text) in enumerate(entries):
+            for part in (textwrap.wrap(text, max(10, iw)) or [""]):
+                rows.append((n, part))
+        if synced:
+            now = -1
+            for n, (ts, _t) in enumerate(entries):
+                if ts <= t:
+                    now = n
+            first = next((i for i, r in enumerate(rows) if r[0] == now), 0)
+            start = first - ih // 2 if now >= 0 else -ih // 2
+            for r in range(ih):
+                i = start + r
+                if not 0 <= i < len(rows):
+                    continue
+                n, part = rows[i]
+                dist = n - now
+                if dist == 0:
+                    attr = self.col(P["white"], bold=True)
+                elif 0 < dist <= 2:
+                    attr = self.col(P["text"])
+                elif dist < 0:
+                    attr = self.col(P["faint"])
+                else:
+                    attr = self.col(P["dim"])
+                self.center(y + 1 + r, ix, iw, part, attr)
+            if now < 0:
+                self.center(y + 1 + ih // 2 - 2, ix, iw, "♪  ♪  ♪", self.col(P["faint"]))
+        else:
+            start = self.lyr_scroll = max(0, min(self.lyr_scroll, len(rows) - ih))
+            for r in range(ih):
+                if start + r < len(rows):
+                    self.center(y + 1 + r, ix, iw, rows[start + r][1], self.col(P["text"]))
+            self.put_help(y + h - 1, x + 2, _(" {t} sync by hand · {B} search for a synced version "), maxw=w - 10)
+            if len(rows) > ih:
+                pct = f" {int(100 * min(1, (start + ih) / len(rows)))}% "
+                self.put(y + h - 1, x + w - 2 - len(pct), pct, self.col(P["dim"]))
+
+    def draw_preview(self, y, x, h, w):
+        P = self.P
+        self.box(y, x, h, w, _("Preview"), focus=False)
+        if self.bstate or not self.bres:
+            return
+        lines, _synced = parse_lyrics(result_text(self.bres[self.bcur]).splitlines())
+        rows = []
+        for _t, text in lines:
+            rows += textwrap.wrap(text, max(10, w - 4)) or [""]
+        for r, line in enumerate(rows[:max(0, h - 2)]):
+            self.center(y + 1 + r, x + 2, w - 4, line, self.col(P["text"]))
+
+    def draw_sync(self, y, x, h, w):
+        sy, P = self.sync, self.P
+        done = len(sy["times"])
+        self.box(y, x, h, w, _("Syncing · {done}/{n} lines", done=done, n=len(sy["lines"])))
+        ih = h - 2
+        start = max(0, min(done - ih // 2, len(sy["lines"]) - ih))
+        for r in range(ih):
+            i = start + r
+            if i >= len(sy["lines"]):
+                break
+            if i < done:
+                stamp, attr = fmt(sy["times"][i]).rjust(5) + "  ", self.col(P["green"])
+            elif i == done:
+                stamp, attr = "  ▶    ", self.col(P["white"], P["selbg"], bold=True)
+            else:
+                stamp, attr = "       ", self.col(P["dim"])
+            self.put(y + 1 + r, x + 2, self.fit(stamp + sy["lines"][i], w - 4), attr)
+
+    # ---------- mouse ----------
+    def select(self, key, i):
+        if key == "fila":
+            if 0 <= i < len(self.vis):
+                self.pl.cursor = self.vis[i]
+        elif key in ("faixas", "bandas", "albuns"):
+            self.mcur[key] = i
+        else:
+            setattr(self, {"youtube": "ycur", "busca": "bcur", "adicionar": "acur", "editar": "ecur", "album": "alcur"}[key], i)
+
+    def on_mouse(self, mx, my, bs):
+        pl = self.pl
+        if self.help_open:
+            self.help_open = False
+            return
+        up = bs & curses.BUTTON4_PRESSED
+        down = bs & getattr(curses, "BUTTON5_PRESSED", 0)
+        click = bs & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED)
+        double = bs & curses.BUTTON1_DOUBLE_CLICKED
+        for hit in reversed(self.hits):
+            kind, y0, y1, x0, x1 = hit[:5]
+            if not (y0 <= my <= y1 and x0 <= mx <= x1):
+                continue
+            if kind == "list":
+                key, sc, n = hit[5:]
+                i = sc + (my - y0)
+                cur = self.cursor_index(key)
+                if up or down:
+                    self.select(key, max(0, min(n - 1, cur + (-3 if up else 3))))
+                elif i < n and (click or double):
+                    self.select(key, i)
+                    if double and key == self.mode:  # duplo clique = Enter (no editor, marcar)
+                        getattr(self, "key_" + self.mode)(ord(" ") if key == "editar" else 10)
+            elif not (click or double):
+                continue
+            elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sincronizar", "editar"):
+                self.mode = hit[5]
+            elif kind == "seek" and pl.duration:
+                pct = 100 * (mx - x0) / max(1, x1 - x0)
+                pl.mpv.cmd("seek", max(0, min(100, pct)), "absolute-percent")
+            elif kind == "pause":
+                pl.toggle_pause()
+            elif kind == "shuffle":
+                pl.toggle_shuffle()
+            elif kind == "repeat":
+                pl.repeat = (pl.repeat + 1) % len(REPEAT_MODES)
+            return
+
+    def cursor_index(self, key):
+        if key == "fila":
+            return self.vis.index(self.pl.cursor) if self.pl.cursor in self.vis else 0
+        if key in ("faixas", "bandas", "albuns"):
+            return self.mcur[key]
+        return getattr(self, {"youtube": "ycur", "busca": "bcur", "adicionar": "acur", "editar": "ecur", "album": "alcur"}[key])
+
+    # ---------- filtro da fila ----------
+    def filter_key(self, ch, k):
+        pl = self.pl
+        if k == 27:
+            self.filter, self.filter_typing = "", False
+        elif k in (10, 13, curses.KEY_ENTER):
+            self.filter_typing = False
+            if not self.filter:
+                return
+            if not self.visible():
+                self.say(_("Nothing matches the filter."))
+        elif k in (curses.KEY_BACKSPACE, 127, 8):
+            if not self.filter:
+                self.filter_typing = False
+            self.filter = self.filter[:-1]
+        elif k in (curses.KEY_UP, curses.KEY_DOWN):
+            self.nav(-1 if k == curses.KEY_UP else 1)
+            return
+        elif isinstance(ch, str) and ch.isprintable():
+            self.filter += ch
+        vis = self.visible()
+        if vis and pl.cursor not in vis:
+            pl.cursor = vis[0]
+
+    def nav(self, delta, to=None):
+        """Move o cursor da fila dentro das músicas visíveis (respeita o filtro)."""
+        pl = self.pl
+        vis = self.visible()
+        if not vis:
+            return
+        i = vis.index(pl.cursor) if pl.cursor in vis else 0
+        if to == "first":
+            i = 0
+        elif to == "last":
+            i = len(vis) - 1
+        else:
+            i = max(0, min(len(vis) - 1, i + delta))
+        pl.cursor = vis[i]
+
+    # ---------- menus: faixas, bandas, álbuns ----------
+    def key_menu(self, k):
+        pl = self.pl
+        mode = self.mode
+        items = self.menu_items(mode)
+        if k in (27, ord("f")):
+            self.mode = "fila"
+            return
+        if k == ord("N") and mode == "faixas":
+            self.new_playlist()
+            return
+        if not items:
+            return
+        n = len(items)
+        c = self.mcur[mode] = max(0, min(self.mcur[mode], n - 1))
+        kind, sel = items[c]
+        if k in (curses.KEY_UP, ord("k")):
+            self.mcur[mode] = max(0, c - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.mcur[mode] = min(n - 1, c + 1)
+        elif k == curses.KEY_HOME:
+            self.mcur[mode] = 0
+        elif k == curses.KEY_END:
+            self.mcur[mode] = n - 1
+        elif k == curses.KEY_PPAGE:
+            self.mcur[mode] = max(0, c - 10)
+        elif k == curses.KEY_NPAGE:
+            self.mcur[mode] = min(n - 1, c + 10)
+        elif k in (10, 13, curses.KEY_ENTER) and not self.item_songs(items[c]):
+            self.say(_("No songs here yet — download some on the Download tab (y)."))
+        elif k in (10, 13, curses.KEY_ENTER):
+            if kind in ("banda", "album"):
+                pl.switch(None, (kind, sel))
+            else:
+                pl.switch(sel)
+            self.filter = ""
+            self.mode = "fila"
+            self.say(_("Playing: {what}.", what=pl.label()))
+        elif k in (ord("e"), ord("R"), ord("d")):
+            if kind == "todas":
+                self.say(_("'{all}' can't be edited — create a playlist with N.",
+                           all=ALL))
+            elif kind in ("banda", "album"):
+                self.say(_("Artists and albums are automatic — to change them, edit the song in the queue with i."))
+            elif k == ord("e"):
+                self.ename, self.esel, self.ecur = sel, set(pl.lists[sel]), 0
+                self.mode = "editar"
+            elif k == ord("R"):
+                new = self.ask_name(_("New name (Esc cancels): "), sel, current=sel)
+                if new and new != sel:
+                    pl.rename_playlist(sel, new)
+                    self.mcur["faixas"] = self.menu_items("faixas").index(("faixa", new))
+                    self.say(_("Playlist renamed to '{name}'.", name=new))
+            else:
+                self.delete_playlist_ask(sel)
+
+    key_faixas = key_bandas = key_albuns = key_menu
+
+    def open_menu_for_current(self):
+        """f: abre a aba da faixa/banda/álbum que está tocando, já com ela selecionada."""
+        cur = self.current_item()
+        mode = {"banda": "bandas", "album": "albuns"}.get(cur[0], "faixas")
+        items = self.menu_items(mode)
+        self.mcur[mode] = items.index(cur) if cur in items else 0
+        self.mode = mode
+
+    def run(self):
+        self.setup_colors()
+        if not self.pl.manual:
+            self.say(_("Your music folder is empty. Press / to search YouTube or A to download a whole album."))
+        threading.Thread(target=self.load_durations, daemon=True).start()
+        while True:
+            self.scr.timeout(self.tick())
+            self.draw()
+            if self.yt_fix and self.yt_fix_state == "ask" and not self.help_open:
+                self.ask_yt_fix()
+                continue
+            try:
+                ch = self.scr.get_wch()
+            except curses.error:
+                continue  # nenhuma tecla em 250 ms: só redesenha
+            k = ord(ch) if isinstance(ch, str) else ch
+            if self.help_open:
+                self.help_open = False
+                if k != curses.KEY_MOUSE:
+                    continue
+            if k == curses.KEY_MOUSE:
+                try:
+                    _id, mx, my, _z, bs = curses.getmouse()
+                except curses.error:
+                    continue
+                self.on_mouse(mx, my, bs)
+                continue
+            if k == curses.KEY_RESIZE:
+                self.img_shown = None  # posições mudaram: redesenha as capas
+                if self.gfx and cell_pixels() != self.cell_px:  # fonte mudou (zoom): refaz as imagens
+                    self.cell_px, self.img_seq = cell_pixels(), {}
+                continue
+            if self.filter_typing:
+                self.filter_key(ch, k)
+                continue
+            if k == ord("?"):
+                self.help_open = True
+                continue
+            if k in (9, curses.KEY_BTAB) and self.mode in [t for t, _ in TABS]:
+                order = [t for t, _ in TABS]
+                self.mode = order[(order.index(self.mode) + (1 if k == 9 else -1)) % len(order)]
+                continue
+            if k == ord("y") and self.mode in [t for t, _ in TABS] and self.mode != "fila":
+                self.youtube()  # buscar no YouTube funciona em qualquer aba
+                continue
+            if self.mode in ("faixas", "bandas", "albuns", "youtube", "album") and \
+                    k in (ord("s"), ord("r"), ord("+"), ord("="), ord("-")):
+                # aleatório, repetir e volume valem em qualquer aba (as teclas aparecem no cartão de cima)
+                if k == ord("s"):
+                    self.pl.toggle_shuffle()
+                elif k == ord("r"):
+                    self.pl.repeat = (self.pl.repeat + 1) % len(REPEAT_MODES)
+                else:
+                    self.pl.mpv.cmd("add", "volume", -5 if k == ord("-") else 5)
+                continue
+            if k in (ord("q"), ord("Q")) and self.mode not in ("editar", "sincronizar"):
+                if self.dl["running"]:
+                    ans = self.prompt(_("Downloads are in progress and will be lost. Quit anyway? (y/n): "))
+                    if not is_yes(ans):
+                        continue
+                break
+            if k in SEEK_KEYS:
+                self.img_shown = None  # pulou na música: recoloca a capa já (ela pode ter saído do lugar)
+            getattr(self, "key_" + self.mode)(k)
+
+    def tick(self):
+        """Intervalo de redesenho: mais rápido com a letra na tela, para ela acompanhar a música."""
+        lyrics = (self.mode == "fila" and self.show_lyrics) or self.mode == "sincronizar"
+        if self.viz_on_screen:
+            return 40  # barras animadas
+        return 80 if lyrics else 250
+
+    def load_durations(self):
+        """Lê a duração de cada música (ffprobe) em segundo plano, para a coluna 'Tempo'."""
+        for path in list(self.pl.songs):
+            song_meta(path)
+
+    # --- letras ---
+    def is_synced(self, idx):
+        """A letra salva tem o tempo das linhas? (guardado em cache pela data do arquivo)"""
+        path = lyrics_path(self.pl.folder, self.pl.songs[idx])
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            return False
+        cache = self.__dict__.setdefault("_sync_cache", {})
+        if cache.get(path, (None,))[0] != mtime:
+            lines = read_lyrics(self.pl.folder, self.pl.songs[idx]) or []
+            cache[path] = (mtime, parse_lyrics(lines)[1])
+        return cache[path][1]
+
+    def lyrics_mark(self, idx):
+        if not self.has_lyrics(idx):
+            return "  "
+        return " ♫" if self.is_synced(idx) else " ♪"
+
+    def has_lyrics(self, idx):
+        return os.path.exists(lyrics_path(self.pl.folder, self.pl.songs[idx]))
+
+    def load_lyrics(self, idx, force=False):
+        if idx != self.lyr_song or force:
+            lines = read_lyrics(self.pl.folder, self.pl.songs[idx])
+            self.lyr = parse_lyrics(lines) if lines else ([], False)
+            self.lyr_offset = lyrics_offset(lines or [])
+            self.lyr_song = idx
+            self.lyr_scroll = 0
+
+    def adjust_lyrics(self, delta):
+        """( e ): adianta/atrasa a letra da música tocando em 0,25 s e salva o ajuste no arquivo."""
+        pl = self.pl
+        if pl.stopped:
+            return self.say(_("No song playing."))
+        idx = pl.current()
+        path = lyrics_path(pl.folder, pl.songs[idx])
+        lines = read_lyrics(pl.folder, pl.songs[idx]) or []
+        if not parse_lyrics(lines)[1]:
+            self.say(_("These lyrics have no timing — sync them with t or search for a synced version with B."))
+            return
+        ms = round((lyrics_offset(lines) + delta) * 1000)
+        lines = [l for l in lines if not LRC_OFFSET.match(l.strip())]
+        if ms:
+            lines.insert(0, f"[offset:{ms:+d}]")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        self.load_lyrics(idx, force=True)
+        if not ms:
+            self.say(_("Lyrics back to their original timing."))
+        elif ms > 0:
+            self.say(_("Lyrics {s} s earlier (saved for this song).",
+                       s=decimal(abs(ms) / 1000)))
+        else:
+            self.say(_("Lyrics {s} s later (saved for this song).",
+                       s=decimal(abs(ms) / 1000)))
+
+    def edit_lyrics(self, idx):
+        pl = self.pl
+        path = lyrics_path(pl.folder, pl.songs[idx])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        existed = os.path.exists(path)
+        old = read_lyrics(pl.folder, pl.songs[idx]) or []
+        with open(path, "w", encoding="utf-8") as f:  # arquivo limpo, sem instruções
+            f.write("\n".join(old) + ("\n" if old else ""))
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or \
+            next((e for e in ("nano", "micro", "vim", "nvim", "vi") if shutil.which(e)), None)
+        if not editor:
+            self.say(_("No text editor found. Write the lyrics in: {path}",
+                       path=path))
+            return
+        self.clear_images()
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            subprocess.call(editor.split() + [path])
+        finally:
+            curses.reset_prog_mode()
+            self.scr.clear()
+            curses.curs_set(0)
+        if read_lyrics(pl.folder, pl.songs[idx]) is None:
+            os.remove(path)
+            self.say(_("Lyrics deleted.") if existed else _("No lyrics saved."))
+        else:
+            self.say(_("Lyrics for '{song}' saved. Press l to see them.",
+                       song=pl.name(idx)))
+        self.load_lyrics(pl.current(), force=True)
+
+    def start_search(self, song, query=None):
+        """Busca individual em segundo plano; resultados aparecem no modo 'busca'."""
+        self.bsong, self.bres, self.bcur = song, [], 0
+        self.bstate = _("Searching online…")
+        self.mode = "busca"
+
+        def work():
+            try:
+                res = lyrics_candidates(self.pl.songs[song], query, self.pl.artist(song), self.pl.name(song))[:20]
+            except (OSError, ValueError) as e:
+                res, err = [], _("Search error (no internet?): {err}", err=e)
+            else:
+                err = "" if res else _("No lyrics found. Press / to search another text.")
+            if self.bsong == song and self.mode == "busca":
+                self.bres, self.bcur, self.bstate = res, 0, err
+        threading.Thread(target=work, daemon=True).start()
+
+    def start_batch(self):
+        pl = self.pl
+        if self.batch:
+            self.batch["cancel"] = True
+            return
+        missing = [i for i in pl.order if not self.has_lyrics(i)]
+        plain = [i for i in pl.order if self.has_lyrics(i) and not self.is_synced(i)]
+        if not missing and not plain:
+            self.say(_("All songs in '{what}' already have synced lyrics.",
+                       what=pl.label()))
+            return
+        parts = []
+        if missing:
+            parts.append(_n("the lyrics of {n} song without lyrics", "the lyrics of {n} songs without lyrics", len(missing)))
+        if plain:
+            parts.append(_n("the synced version of {n} untimed lyric", "the synced version of {n} untimed lyrics", len(plain)))
+        ans = self.prompt(_("Search online for {what}? (y/n): ",
+                            what=_(" and ").join(parts)))
+        if not is_yes(ans):
+            return
+        todo = missing + plain
+        b = self.batch = {"total": len(todo), "done": 0, "found": 0, "synced": 0, "missing": [],
+                          "cancel": False}
+
+        def work():
+            for i in todo:
+                if b["cancel"]:
+                    break
+                path = pl.songs[i]
+                upgrade = i in plain  # já tem letra, só falta o tempo
+                try:
+                    res = lyrics_candidates(path, artist=pl.artist(i), title=pl.name(i))
+                except (OSError, ValueError):
+                    res = []
+                if upgrade:  # só troca se achar uma versão com tempo
+                    res = [x for x in res if x.get("syncedLyrics")]
+                if res:
+                    write_lyrics(pl.folder, path, result_text(res[0]))
+                    b["synced" if upgrade else "found"] += 1
+                    self.lyr_song = None  # força recarregar a letra exibida
+                else:
+                    b["missing"].append(pl.name(i))
+                b["done"] += 1
+                time.sleep(0.2)  # gentileza com o servidor
+            self.batch = None
+            text = _("Lyrics: {n} found", n=b["found"])
+            if b["synced"]:
+                text += _(", {n} replaced by the synced version", n=b["synced"])
+            if b["missing"]:
+                text += _("; no result: {names} (try b, or t to sync by hand)",
+                          names=", ".join(b["missing"]))
+            if b["cancel"]:
+                text = _("Search cancelled. ") + text
+            self.say(text)
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- sincronizar a letra à mão ---
+    def start_sync(self):
+        pl = self.pl
+        if pl.stopped:
+            return self.say(_("Play the song before syncing its lyrics."))
+        idx = pl.current()
+        lines = [l for l in (read_lyrics(pl.folder, pl.songs[idx]) or []) if l.strip()]
+        lines = [LRC_TAG.sub("", l).strip() for l in lines]
+        lines = [l for l in lines if l and not re.match(r"^\[[a-z]+:.*\]$", l, re.I)]
+        if not lines:
+            self.say(_("The playing song has no saved lyrics — use b to search or L to write them."))
+            return
+        if self.is_synced(idx):
+            ans = self.prompt(_("These lyrics are already synced. Sync them again by hand? (y/n): "))
+            if not is_yes(ans):
+                return
+        self.sync = {"song": idx, "lines": lines, "times": []}
+        pl.mpv.cmd("seek", 0, "absolute")
+        pl.mpv.cmd("set_property", "pause", False)
+        self.mode = "sincronizar"
+        self.say(_("The song went back to the start. Press Enter when each line begins."))
+
+    def key_sincronizar(self, k):
+        sy, pl = self.sync, self.pl
+        if pl.current() != sy["song"]:
+            self.mode = "fila"
+            self.say(_("The song changed — syncing cancelled."))
+            return
+        if k == 27:
+            self.mode = "fila"
+            self.say(_("Syncing cancelled (the lyrics stayed as they were)."))
+        elif k in (10, 13, curses.KEY_ENTER):
+            t = pl.time
+            if sy["times"] and t < sy["times"][-1]:
+                t = sy["times"][-1] + 0.1  # mantém a ordem se você voltou na música
+            sy["times"].append(t)
+            if len(sy["times"]) == len(sy["lines"]):
+                text = "\n".join(f"[{int(t // 60):02d}:{t % 60:05.2f}]{line}"
+                                 for t, line in zip(sy["times"], sy["lines"]))
+                write_lyrics(pl.folder, pl.songs[sy["song"]], text)
+                self.lyr_song = None
+                self.show_lyrics = True
+                self.mode = "fila"
+                self.say(_("Lyrics for '{song}' synced and saved — now they follow the music.",
+                           song=pl.name(sy["song"])))
+        elif k in (curses.KEY_BACKSPACE, 127, 8):
+            if sy["times"]:
+                back = sy["times"].pop()
+                prev = sy["times"][-1] if sy["times"] else 0
+                pl.mpv.cmd("seek", max(prev, back - 3), "absolute")  # volta um pouco para marcar de novo
+        elif k == ord(" "):
+            pl.toggle_pause()
+        elif k == curses.KEY_RIGHT:
+            pl.mpv.cmd("seek", 5)
+        elif k == curses.KEY_LEFT:
+            pl.mpv.cmd("seek", -5)
+
+    def key_busca(self, k):
+        pl = self.pl
+        if k == 27:
+            self.mode = "fila"
+        elif k in (curses.KEY_UP, ord("k")):
+            self.bcur = max(0, self.bcur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.bcur = min(max(0, len(self.bres) - 1), self.bcur + 1)
+        elif k == ord("/"):
+            title = clean_title(pl.name(self.bsong))
+            artist = pl.artist(self.bsong)
+            q = self.prompt(_("Search (e.g. artist and song name; Esc cancels): "),
+                            f"{artist} {title}" if artist else title)
+            if q:
+                self.start_search(self.bsong, q)
+        elif k in (10, 13, curses.KEY_ENTER) and self.bres and not self.bstate:
+            res = self.bres[self.bcur]
+            had = self.has_lyrics(self.bsong)
+            write_lyrics(pl.folder, pl.songs[self.bsong], result_text(res))
+            self.lyr_song = None
+            self.mode = "fila"
+            self.say((_("Lyrics for '{song}' replaced ({artist}). Press l to see them.",
+                        song=pl.name(self.bsong), artist=res.get("artistName")) if had else
+                      _("Lyrics for '{song}' saved ({artist}). Press l to see them.",
+                        song=pl.name(self.bsong), artist=res.get("artistName"))))
+
+    def edit_info(self, idx):
+        pl = self.pl
+        artist = self.prompt(_("Artist of '{song}' (Esc cancels): ",
+                               song=pl.name(idx)), pl.artist(idx) or "")
+        if artist is None:
+            return
+        album = self.prompt(_("Album of '{song}' (Esc cancels): ",
+                              song=pl.name(idx)), pl.album(idx) or "")
+        if album is None:
+            return
+        title = self.prompt(_("Song name (Esc cancels): "), pl.name(idx))
+        if not title:
+            return
+        pl.set_meta(idx, artist or None, album or None, title)
+        self.say(_("Saved: '{title}' — {artist} — {album} (file: {file}).",
+                   title=title, artist=artist or "—",
+                   album=album or "—", file=os.path.basename(pl.songs[idx])))
+
+    def identify_again(self):
+        pl = self.pl
+        if pl.ident:
+            pl.ident["cancel"] = True
+            return
+        auto = [i for i in pl.order if (pl.meta.get(i) or {}).get("src") != "manual"]
+        todo = [i for i in auto if not pl.album(i) or not pl.artist(i)]
+        if todo:
+            q = _n("Identify online the artist/album of {n} song without information? (y/n): ",
+                   "Identify online the artist/album of {n} songs without information? (y/n): ", len(todo))
+        else:
+            todo = auto
+            if not todo:
+                self.say(_("All songs in this queue were edited by hand — nothing to identify."))
+                return
+            q = _n("All of them already have an artist and album. Identify the {n} song again? "
+                   "(the ones edited by hand with i stay as they are) (y/n): ",
+                   "All of them already have an artist and album. Identify the {n} songs again? "
+                   "(the ones edited by hand with i stay as they are) (y/n): ", len(todo))
+        ans = self.prompt(q)
+        if is_yes(ans):
+            pl.start_identify(todo)
+
+    # --- YouTube ---
+    def youtube(self, query=None):
+        if not shutil.which("yt-dlp"):
+            self.say(_("yt-dlp was not found. Install it with: {hint}", hint=install_hint("yt-dlp")))
+            return
+        if query is None:
+            query = self.prompt(_("Search YouTube (artist and song, or paste a link; Esc cancels): "))
+            if not query:
+                return
+        if re.match(r"https?://", query):  # link direto: baixa sem buscar
+            self.enqueue({"id": query, "url": query, "name": _("song from the link"), "title": None, "channel": None})
+            return
+        self.yquery, self.yres, self.ycur = query, [], 0
+        self.ystate = _("Searching YouTube…")
+        self.mode = "youtube"
+
+        def work():
+            try:
+                res, err = yt_search(query), ""
+            except YtDlpError as e:
+                res, err = [], _("Search error: {err}", err=e)
+                self.yt_failed(str(e), query=query)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                res, err = [], _("Search error: {err}", err=e)
+            if not res and not err:
+                err = _("Nothing found. Press / to try another text.")
+            if self.yquery == query:
+                self.yres, self.ycur, self.ystate = res, 0, err
+        threading.Thread(target=work, daemon=True).start()
+
+    def key_youtube(self, k):
+        if k in (27, ord("f")):
+            self.mode = "fila"
+        elif k == ord("y") or (k == ord("/") and not self.yquery):
+            self.youtube()
+        elif k == ord("A"):
+            self.album_find()
+        elif k in (curses.KEY_UP, ord("k")):
+            self.ycur = max(0, self.ycur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.ycur = min(max(0, len(self.yres) - 1), self.ycur + 1)
+        elif k == ord("/"):
+            q = self.prompt(_("Search YouTube (Esc cancels): "), self.yquery)
+            if q:
+                self.youtube(q)
+        elif k in (10, 13, curses.KEY_ENTER) and self.yres and not self.ystate:
+            e = self.yres[self.ycur]
+            name = yt_song_name(e.get("title"), e.get("channel") or "", self.yquery)
+            self.enqueue({"id": e["id"], "url": e.get("url") or f"https://www.youtube.com/watch?v={e['id']}",
+                          "name": name, "title": e.get("title"), "channel": e.get("channel"), "query": self.yquery,
+                          "official": yt_official(e, self.yquery)})
+
+    # --- baixar álbum inteiro ---
+    def album_find(self, query=None):
+        if not shutil.which("yt-dlp"):
+            self.say(_("yt-dlp was not found. Install it with: {hint}", hint=install_hint("yt-dlp")))
+            return
+        if query is None:
+            query = self.prompt(_("Download album — type the artist and the album name (Esc cancels): "),
+                                self.alq if self.mode == "album" else "")
+            if not query:
+                return
+        self.mode, self.alq, self.alres, self.alcur, self.alpick = "album", query, [], 0, None
+        self.alstate = _("Looking for the album on MusicBrainz…")
+
+        def work():
+            try:
+                res, err = album_search(query), ""
+            except (OSError, ValueError) as e:
+                res, err = [], _("Search error: {err}", err=e)
+            if not res and not err:
+                err = _("No album found. Press / and try with the artist and the album name.")
+            if self.alq == query and self.alpick is None:
+                self.alres, self.alcur, self.alstate = res, 0, err
+        threading.Thread(target=work, daemon=True).start()
+
+    def album_open(self, cand):
+        a = self.alpick = dict(cand, tracks=None)
+        self.alback, self.alcur = self.alcur, 0
+        self.alstate = _("Getting the album's songs…")
+
+        def work():
+            try:
+                tracks, err = album_tracks(a["rgid"], a["album"]), ""
+            except (OSError, ValueError) as e:
+                tracks, err = [], _("Error getting the songs: {err}", err=e)
+            if not tracks and not err:
+                err = _("MusicBrainz doesn't have this album's song list. Esc goes back.")
+            if self.alpick is a:
+                a["tracks"], self.alstate = tracks, err
+        threading.Thread(target=work, daemon=True).start()
+
+    def album_status(self, a, t):
+        """'tem' (já está na biblioteca), 'fila', 'baixando' ou None (falta)."""
+        key = (norm(a["artist"]), norm(t["title"]))
+        if key in self.album_owned():
+            return "tem"
+        if (self.dl["cur"] or {}).get("akey") == key:
+            return "baixando"
+        return "fila" if any(d.get("akey") == key for d in self.dl["queue"]) else None
+
+    def album_owned(self):
+        """(banda, música) de tudo que está na biblioteca, para não baixar de novo."""
+        pl = self.pl
+        sig = (len(pl.songs), len(pl.deleted), len(pl.manual), pl.meta_ver)
+        if getattr(self, "_owned_sig", None) != sig:
+            owned = set()
+            for i in pl.library():
+                m = pl.meta.get(i) or {}
+                artist = m.get("artist") or (pl.file_stem(i).split(" - ") + [""])[0]
+                owned.add((norm(artist), norm(pl.name(i))))
+            self._owned, self._owned_sig = owned, sig
+        return self._owned
+
+    def album_download(self):
+        a = self.alpick
+        todo = [t for t in a["tracks"] if self.album_status(a, t) is None]
+        have = sum(1 for t in a["tracks"] if self.album_status(a, t) == "tem")
+        if not todo:
+            self.say(_("Nothing to download: all songs on this album are already downloaded or queued."))
+            return
+        skip = _(" ({n} you already have are left out)", n=have) if have else ""
+        ans = self.prompt(_n("Download {n} song from “{album}”{skip}? (y/n): ", "Download {n} songs from “{album}”{skip}? (y/n): ",
+                             len(todo), album=a["album"], skip=skip))
+        if not is_yes(ans):
+            return
+        for t in todo:
+            self.enqueue({"id": f"mb:{a['rgid']}:{t['pos']}", "url": None, "name": t["title"],
+                          "search": f"{a['artist']} {t['title']}", "dur": t["dur"], "mbtitle": t["title"],
+                          "akey": (norm(a["artist"]), norm(t["title"])), "title": None, "channel": None,
+                          "meta": {"artist": a["artist"], "album": a["album"], "year": a.get("year"),
+                                   "date": a.get("date"), "track": t["pos"], "rgid": a["rgid"], "src": "auto"}},
+                         quiet=True)
+        self.say(_n("{n} song from “{album}” joined the download queue{skip}.",
+                    "{n} songs from “{album}” joined the download queue{skip}.", len(todo), album=a["album"], skip=skip))
+
+    def key_album(self, k):
+        if k in (27, ord("f")):
+            if self.alpick:  # volta para a lista de álbuns
+                self.alpick, self.alcur, self.alstate = None, self.alback, ""
+            else:
+                self.mode = "youtube"
+        elif k in (ord("/"), ord("A")):
+            self.album_find()
+        elif k in (curses.KEY_UP, ord("k")):
+            self.alcur = max(0, self.alcur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            n = len(self.alpick.get("tracks") or []) if self.alpick else len(self.alres)
+            self.alcur = min(max(0, n - 1), self.alcur + 1)
+        elif k in (10, 13, curses.KEY_ENTER) and not self.alstate:
+            if self.alpick:
+                self.album_download()
+            elif self.alres:
+                self.album_open(self.alres[self.alcur])
+
+    def yt_failed(self, err, query=None, item=None):
+        """Chamado quando o yt-dlp falha. Guarda o que tentar de novo depois de atualizar
+        e devolve True se o usuário vai ser perguntado (ou a atualização já está em andamento)."""
+        if self.yt_fix_state not in ("ask", "updating") or YT_NOT_OUTDATED.search(err):
+            return False
+        fix = self.yt_fix or {"err": err, "search": None, "items": []}
+        if query:
+            fix["search"] = query
+        if item:
+            fix["items"].append(item)
+        self.yt_fix = fix
+        return True
+
+    def ask_yt_fix(self):
+        """Pergunta (na linha de baixo) se atualiza o yt-dlp e tenta de novo."""
+        fix = self.yt_fix
+        cmd = ytdlp_update_cmd()
+        if cmd is None:
+            self.yt_fix, self.yt_fix_state = None, "no"
+            self.say(_("yt-dlp failed ({err}). It seems to come from the system: update it with the package manager "
+                       "({hint}) or install the newest version with install.sh.",
+                       err=fix["err"], hint=install_hint("yt-dlp")))
+            return
+        n = len(fix["items"])
+        again = _(" and ").join(
+            ([_n("downloading {n} song", "downloading {n} songs", n)] if n else [])
+            + ([_("searching")] if fix["search"] else []))
+        self.say(_("yt-dlp error: {err}", err=fix["err"]))
+        self.draw()
+        ans = self.prompt(_("yt-dlp failed and may be outdated. Update it and try {what} again? (y/n): ",
+                            what=again))
+        if not is_yes(ans):
+            self.yt_fix, self.yt_fix_state = None, "no"
+            self.say(_("Ok, yt-dlp was not updated (I won't ask again until sarau is reopened)."))
+            return
+        self.yt_fix_state = "updating"
+        self.say(_("Updating yt-dlp…"))
+        threading.Thread(target=self.update_ytdlp, args=(cmd,), daemon=True).start()
+
+    def update_ytdlp(self, cmd):
+        before = ytdlp_version()
+        try:
+            out = subprocess.run(cmd, capture_output=True, **UTF8, timeout=300)
+            ok, msg = out.returncode == 0, (out.stderr.strip() or out.stdout.strip()).splitlines()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, msg = False, [str(e)]
+        after = ytdlp_version()
+        updated = ok and after != before
+        self.yt_fix_state = "done" if updated else "no"  # antes de pegar a lista: nada novo entra nela
+        fix, self.yt_fix = self.yt_fix, None
+        if not ok:
+            self.say(_("Could not update yt-dlp: {err}",
+                       err=(msg or [_("unknown error")])[-1]))
+            return
+        if not updated:
+            self.say(_("yt-dlp is already the newest version ({ver}), so the problem is something else: {err}",
+                       ver=after, err=fix["err"]))
+            return
+        self.say(_("yt-dlp updated ({old} → {new}). Trying again…",
+                   old=before, new=after))
+        for item in fix["items"]:
+            self.enqueue(item)
+        if fix["search"] and self.mode == "youtube" and self.yquery == fix["search"]:
+            self.youtube(fix["search"])
+
+    def enqueue(self, item, quiet=False):
+        d = self.dl
+        if any(x["id"] == item["id"] for x in d["queue"]) or (d["cur"] or {}).get("id") == item["id"]:
+            if not quiet:
+                self.say(_("'{name}' is already being downloaded.", name=item["name"]))
+            return
+        d["queue"].append(item)
+        if not quiet:
+            self.say(_("'{name}' joined the download queue — keep choosing or press Esc to go back.",
+                       name=item["name"]))
+        if not d["running"]:
+            d["running"] = True
+            threading.Thread(target=self.download_worker, daemon=True).start()
+
+    def download_worker(self):
+        d, pl = self.dl, self.pl
+        while d["queue"]:
+            item = d["cur"] = d["queue"].pop(0)
+            d["pct"] = _("starting")
+            tmp = tempfile.mkdtemp(prefix="sarau-dl-")
+            try:
+                path, info = self.download(item, tmp)
+                idx = pl.add_song(path, info)
+                d["done"].append((True, pl.name(idx)))
+                self.say(_("Downloaded: '{name}' — it's already in {all} (a to add it to a playlist, b to search its lyrics).",
+                           name=pl.name(idx), all=ALL))
+            except Exception as e:  # erro de rede, vídeo indisponível etc.
+                if not (isinstance(e, YtDlpError) and self.yt_failed(str(e), item=item)):
+                    self.say(_("Could not download '{name}': {err}",
+                               name=item["name"], err=e))
+                d["done"].append((False, item["name"]))
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        d["cur"], d["running"] = None, False
+
+    def download(self, item, tmp):
+        return yt_download(item, self.pl.folder, tmp, lambda txt: self.dl.__setitem__("pct", txt))
+
+    def add_items(self):
+        return sorted(self.pl.lists, key=str.lower) + [None]
+
+    def prompt(self, label, initial=""):
+        """Lê um texto na última linha. Retorna None se cancelado com Esc."""
+        scr = self.scr
+        text = initial
+        scr.timeout(-1)
+        curses.curs_set(1)
+        try:
+            while True:
+                h, w = scr.getmaxyx()
+                scr.move(h - 1, 0)
+                scr.clrtoeol()
+                self.put(h - 1, 1, label + text, curses.A_BOLD)
+                scr.refresh()
+                ch = scr.get_wch()
+                if ch in ("\n", "\r", curses.KEY_ENTER):
+                    return text.strip()
+                if ch == "\x1b":
+                    return None
+                if ch in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+                    text = text[:-1]
+                elif isinstance(ch, str) and ch.isprintable():
+                    text += ch
+        finally:
+            curses.curs_set(0)
+            scr.timeout(self.tick())
+
+    def ask_name(self, label, initial="", current=None):
+        name = self.prompt(label, initial)
+        if not name:
+            return None
+        if name == ALL or (name in self.pl.lists and name != current):
+            self.say(_("There is already a playlist called '{name}'.", name=name))
+            return None
+        return name
+
+    def new_playlist(self):
+        name = self.ask_name(_("Name of the new playlist (Esc cancels): "))
+        if name:
+            self.ename, self.esel, self.ecur = name, set(), 0
+            self.mode = "editar"
+            self.say(_("Mark the songs with space and press Enter to save."))
+
+    # --- teclas ---
+    def delete_playlist_ask(self, name):
+        """d nas faixas: apaga a faixa e, se pedido, também as músicas dela (para a lixeira) e as letras."""
+        pl = self.pl
+        if not is_yes(self.prompt(_("Delete the playlist '{name}'? (y/n): ", name=name))):
+            return
+        songs = list(pl.lists.get(name, []))
+        elsewhere = sum(1 for i in songs if any(i in lst for other, lst in pl.lists.items() if other != name))
+        note = _n(" — {n} of them is also in other playlists and will leave them too",
+                  " — {n} of them are also in other playlists and will leave them too", elsewhere) if elsewhere else ""
+        ans = self.prompt(_n("Also send its {n} song to the trash{note}? (y/n, Esc cancels everything): ",
+                             "Also send its {n} songs to the trash{note}? (y/n, Esc cancels everything): ", len(songs),
+                             note=note))
+        if ans is None:
+            return self.say(_("Deletion cancelled."))
+        del_songs, lyr = is_yes(ans), False
+        with_lyr = sum(1 for i in songs if self.has_lyrics(i)) if del_songs else 0
+        if with_lyr:
+            ans = self.prompt(_n("{n} of them has saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ",
+                                 "{n} of them have saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ",
+                                 with_lyr))
+            if ans is None:
+                return self.say(_("Deletion cancelled."))
+            lyr = is_yes(ans)
+        errors = []
+        if del_songs:
+            for i in songs:
+                msg = pl.delete_song(i, delete_lyrics=lyr)
+                if i not in pl.deleted:
+                    errors.append(msg)
+        if name in pl.lists:  # sem as músicas ela pode já ter sumido (faixa vazia é apagada sozinha)
+            pl.delete_playlist(name)
+        self.mcur["faixas"] = 0
+        if not del_songs:
+            return self.say(_("Playlist '{name}' deleted (the songs stay in the folder).", name=name))
+        done = len(songs) - len(errors)
+        msg = _n("Playlist '{name}' deleted, and its {n} song went to the trash",
+                 "Playlist '{name}' deleted, and its {n} songs went to the trash", done, name=name)
+        msg += (_(" (with the lyrics)") if lyr else "") + "."
+        if errors:
+            msg += _n(" {n} could not be deleted: {err}", " {n} could not be deleted: {err}", len(errors), err=errors[0])
+        self.say(msg)
+
+    def delete_marked(self):
+        """Exclui (manda para a lixeira) todas as músicas marcadas, com uma confirmação só."""
+        pl = self.pl
+        todo = [s for s in pl.order if s in self.marked]
+        n = len(todo)
+        hidden = len(set(todo) - {pl.order[q] for q in self.visible()})
+        note = _n(" ({n} of them is hidden by the current filter)", " ({n} of them are hidden by the current filter)", hidden) \
+            if hidden else ""
+        ans = self.prompt(_n("Delete {n} marked song from the computer{note}? The file goes to the trash. (y/n): ",
+                             "Delete {n} marked songs from the computer{note}? The files go to the trash. (y/n): ", n, note=note))
+        if not is_yes(ans):
+            self.say(_("Deletion cancelled."))
+            return
+        lyr = False
+        with_lyr = sum(1 for i in todo if self.has_lyrics(i))
+        if with_lyr:
+            ans = self.prompt(_n("{n} of them has saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ",
+                                 "{n} of them have saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ", with_lyr))
+            if ans is None:
+                self.say(_("Deletion cancelled."))
+                return
+            lyr = is_yes(ans)
+        lists_before = set(pl.lists)
+        errors = []
+        for i in todo:
+            msg = pl.delete_song(i, delete_lyrics=lyr)
+            if i not in pl.deleted:
+                errors.append(msg)
+        self.marked.clear()
+        done = n - len(errors)
+        msg = _n("{n} song went to the trash (it can be restored from the file manager).",
+                 "{n} songs went to the trash (they can be restored from the file manager).", done)
+        if lyr and done:
+            msg += _(" The lyrics too.")
+        emptied = sorted(lists_before - set(pl.lists))
+        if emptied:
+            msg += _n(" Empty playlist deleted: {names}.", " Empty playlists deleted: {names}.", len(emptied),
+                      names=", ".join(emptied))
+        if errors:
+            msg += _n(" {n} could not be deleted: {err}", " {n} could not be deleted: {err}", len(errors), err=errors[0])
+        self.say(msg)
+
+    def key_fila(self, k):
+        pl = self.pl
+        n = len(pl.order)
+        if not n and k not in (ord("y"), ord("f"), ord("N"), ord("s"), ord("r"), ord("v"), ord("/"), ord("+"), ord("="),
+                               ord("-"), 27):
+            self.say(_("No songs here yet — download some on the Download tab (y)."))
+            return
+        if k == ord(" "):
+            pl.toggle_pause()
+        elif k == ord("n"):
+            pl.advance()
+        elif k == ord("p"):
+            pl.previous()
+        elif k == curses.KEY_RIGHT:
+            pl.mpv.cmd("seek", 5)
+        elif k == curses.KEY_LEFT:
+            pl.mpv.cmd("seek", -5)
+        elif k in (ord("."), ord(">")):
+            pl.mpv.cmd("seek", 30)
+        elif k in (ord(","), ord("<")):
+            pl.mpv.cmd("seek", -30)
+        elif ord("0") <= k <= ord("9"):
+            pl.mpv.cmd("seek", (k - ord("0")) * 10, "absolute-percent")
+        elif k in (ord("+"), ord("=")):
+            pl.mpv.cmd("add", "volume", 5)
+        elif k == ord("-"):
+            pl.mpv.cmd("add", "volume", -5)
+        elif k in (curses.KEY_UP, ord("k")):
+            self.nav(-1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.nav(1)
+        elif k == curses.KEY_PPAGE:
+            self.nav(-10)
+        elif k == curses.KEY_NPAGE:
+            self.nav(10)
+        elif k == curses.KEY_HOME:
+            self.nav(0, "first")
+        elif k == curses.KEY_END:
+            self.nav(0, "last")
+        elif k == ord("c"):
+            self.filter = ""
+            pl.cursor = pl.pos
+        elif k == ord("/"):
+            self.filter_typing = True
+        elif k == 27:
+            if self.filter:
+                self.filter = ""
+                self.say(_("Filter cleared."))
+            elif self.marked:
+                self.marked.clear()
+                self.say(_("Marks cleared."))
+            elif self.show_lyrics:
+                self.show_lyrics = False
+        elif k in (10, 13, curses.KEY_ENTER):
+            pl.play_pos(pl.cursor)
+        elif k in (ord("K"), ord("["), ord("J"), ord("]")):
+            if self.filter:
+                self.say(_("To move songs, clear the filter first (Esc)."))
+            else:
+                pl.move(-1 if k in (ord("K"), ord("[")) else 1)
+        elif k == ord("s"):
+            pl.toggle_shuffle()
+        elif k == ord("o"):
+            pl.sort_az()
+        elif k == ord("r"):
+            pl.repeat = (pl.repeat + 1) % len(REPEAT_MODES)
+        elif k == ord("a"):
+            # as marcadas (na ordem da fila) ou, se nenhuma, a selecionada
+            self.asongs = [s for s in pl.order if s in self.marked] or [pl.order[pl.cursor]]
+            self.acur = 0
+            self.mode = "adicionar"
+        elif k == ord("m"):
+            s = pl.order[pl.cursor]
+            self.marked ^= {s}
+            self.nav(1)
+        elif k == ord("M"):
+            vis = {pl.order[q] for q in self.visible()}
+            if not vis:
+                self.say(_("No visible song to mark."))
+            elif vis <= self.marked:
+                self.marked -= vis
+                self.say(_("Marks removed from the visible songs."))
+            else:
+                self.marked |= vis
+                self.say(_n("{n} song marked — a adds it to a playlist, Del deletes it (Esc clears).",
+                            "{n} songs marked — a adds them to a playlist, Del deletes them (Esc clears).", len(vis)))
+        elif k == ord("x"):
+            self.say(pl.remove_from_active(pl.cursor))
+        elif k in (curses.KEY_DC, ord("X")) and self.marked:
+            self.delete_marked()
+        elif k in (curses.KEY_DC, ord("X")):
+            idx = pl.order[pl.cursor]
+            ans = self.prompt(_("Delete '{song}' from the computer? The file goes to the trash. (y/n): ",
+                                song=pl.name(idx)))
+            if is_yes(ans):
+                lyr = False
+                if self.has_lyrics(idx):
+                    ans = self.prompt(_("Delete the lyrics of '{song}' too? (y/n, Esc cancels everything): ",
+                                        song=pl.name(idx)))
+                    if ans is None:
+                        self.say(_("Deletion cancelled."))
+                        return
+                    lyr = is_yes(ans)
+                self.say(pl.delete_song(idx, delete_lyrics=lyr))
+        elif k == ord("L"):
+            self.edit_lyrics(pl.order[pl.cursor])
+        elif k == ord("b"):
+            self.start_search(pl.order[pl.cursor])
+        elif k == ord("B"):
+            self.start_batch()
+        elif k == ord("l"):
+            if self.show_lyrics:
+                self.show_lyrics = False
+            elif pl.stopped:
+                self.say(_("No song playing."))
+            elif self.has_lyrics(pl.current()):
+                self.show_lyrics = True
+            else:
+                self.say(_("The playing song has no saved lyrics — select it and press L to add them."))
+        elif k == ord("v"):
+            if not self.spec:
+                self.say(_("The bars need ffmpeg and numpy (python-numpy)."))
+            else:
+                self.show_viz = not self.show_viz
+                self.say(_("Bars on.") if self.show_viz else _("Bars off."))
+        elif k == ord("t"):
+            self.start_sync()
+        elif k in (ord("("), ord(")")):
+            self.adjust_lyrics(0.25 if k == ord("(") else -0.25)
+        elif k == ord("u"):
+            self.lyr_scroll = max(0, self.lyr_scroll - 3)
+        elif k == ord("d"):
+            self.lyr_scroll += 3
+        elif k == ord("y"):
+            self.youtube()
+        elif k == ord("i"):
+            self.edit_info(pl.order[pl.cursor])
+        elif k == ord("I"):
+            self.identify_again()
+        elif k == ord("f"):
+            self.open_menu_for_current()
+        elif k == ord("N"):
+            self.new_playlist()
+
+    def key_adicionar(self, k):
+        pl = self.pl
+        items = self.add_items()
+        if k == 27:
+            self.mode = "fila"
+        elif k in (curses.KEY_UP, ord("k")):
+            self.acur = max(0, self.acur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.acur = min(len(items) - 1, self.acur + 1)
+        elif k in (10, 13, curses.KEY_ENTER):
+            name = items[self.acur]
+            if name is None:
+                name = self.ask_name(_("Name of the new playlist (Esc cancels): "))
+                if not name:
+                    return
+            added = sum(1 for i in self.asongs if pl.add_to_playlist(name, i))
+            skipped = len(self.asongs) - added
+            if len(self.asongs) == 1:
+                song = pl.name(self.asongs[0])
+                self.say(_("'{song}' added to the playlist '{name}'.", song=song, name=name)
+                         if added else
+                         _("'{song}' is already in the playlist '{name}'.", song=song, name=name))
+            else:
+                self.say(_n("{n} song added to the playlist '{name}'", "{n} songs added to the playlist '{name}'", added, name=name)
+                         + (_n(" ({n} was already in it).", " ({n} were already in it).", skipped) if skipped else "."))
+            if added or skipped:
+                self.marked.clear()
+            self.mode = "fila"
+
+    def key_editar(self, k):
+        pl = self.pl
+        items = pl.library()
+        n = len(items)
+        if k == 27:
+            self.mode = "faixas"
+            self.say(_("Editing cancelled."))
+        elif k in (curses.KEY_UP, ord("k")):
+            self.ecur = max(0, self.ecur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.ecur = min(n - 1, self.ecur + 1)
+        elif k == curses.KEY_PPAGE:
+            self.ecur = max(0, self.ecur - 10)
+        elif k == curses.KEY_NPAGE:
+            self.ecur = min(n - 1, self.ecur + 10)
+        elif k == curses.KEY_HOME:
+            self.ecur = 0
+        elif k == curses.KEY_END:
+            self.ecur = n - 1
+        elif k in (ord(" "), ord("m")):
+            self.esel ^= {items[self.ecur]}
+            self.ecur = min(n - 1, self.ecur + 1)
+        elif k in (10, 13, curses.KEY_ENTER):
+            if not self.esel:
+                self.say(_("Mark at least one song (space)."))
+                return
+            pl.save_playlist(self.ename, set(self.esel))
+            self.mode = "fila"
+            self.say(_n("Playlist '{name}' saved with {n} song — playing now.", "Playlist '{name}' saved with {n} songs — playing now.",
+                        len(self.esel), name=self.ename))

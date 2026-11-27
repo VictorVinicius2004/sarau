@@ -58,7 +58,12 @@ ask() {  # y/n question (yes with -y)
 }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-[ -f "$SRC" ] || { say "Could not find the sarau file next to install.sh ($SRC)." >&2; exit 1; }
+[ -f "$SRC" ] && [ -f "$HERE/src/sarau/__main__.py" ] ||
+    { say "Could not find sarau's code next to install.sh ($SRC and $HERE/src/sarau)." >&2; exit 1; }
+# builds the zipapp: python3 -c "$ZIPAPP" SOURCE_FOLDER OUTPUT_FILE
+ZIPAPP='import sys, zipapp
+zipapp.create_archive(sys.argv[1], sys.argv[2], interpreter="/usr/bin/env python3", main="sarau.__main__:main",
+                      filter=lambda p: "__pycache__" not in p.parts, compressed=True)'
 
 # --- Python ---
 if ! have python3; then
@@ -144,9 +149,11 @@ if [ -L "$DEST" ] && [ "$(readlink -f "$DEST")" = "$(readlink -f "$SRC")" ]; the
 elif [ "$LINK" = 1 ]; then
     run ln -sf "$SRC" "$DEST"
 else
-    run rm -f "$DEST"
-    run cp "$SRC" "$DEST"
-    run chmod 755 "$DEST"
+    # the code is in src/sarau/; it goes into one executable file (a zipapp: a .zip that Python runs)
+    say "  \$ (zipapp) $HERE/src -> $DEST"
+    [ "$DRY" = 1 ] || python3 -c "$ZIPAPP" "$HERE/src" "$DEST.new"
+    run chmod 755 "$DEST.new"
+    run mv -f "$DEST.new" "$DEST"
     # translations: a copied sarau can't see the lang/ folder next to it, so they go to the data folder
     if ls "$HERE"/lang/*.json >/dev/null 2>&1; then
         run mkdir -p "$LANG_DST"
