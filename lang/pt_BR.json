@@ -495,16 +495,12 @@
  "{Tab} switch tab   {?} help ": "{Tab} trocar de aba   {?} ajuda ",
  "{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit": "{Tab}/{Shift+Tab} trocar de aba   {?} abrir/fechar esta ajuda   {q} sair",
  "{v} turns the bars that follow the music on/off (in the top card)": "{v} liga/desliga as barras que acompanham a música (no card de cima)",
- "{x} remove from playlist   {Del} delete from the computer (the selected or the marked ones; they go to the trash)": "{x} tirar da faixa   {Del} excluir do computador (a marcada ou as marcadas; vão para a lixeira)",
  "{y} search and download from YouTube   {l} show lyrics (♫ synced, ♪ text only)   {t} sync lyrics": "{y} buscar e baixar música do YouTube   {l} mostrar letra (♫ sincronizada, ♪ só texto)   {t} sincronizar letra",
  "{↑}/{↓} choose   {Enter} download (you can queue several, one after another)   {/} new search   {Esc} back": "{↑}/{↓} escolher   {Enter} baixar (dá para baixar várias, uma depois da outra)   {/} nova busca   {Esc} voltar",
  "{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)": "{↑}/{↓} escolher   {Enter} tocar todas as músicas da banda (por ordem de lançamento)",
  "{↑}/{↓} choose   {Enter} play the album (in disc order)": "{↑}/{↓} escolher   {Enter} tocar o álbum (na ordem do disco)",
  "{↑}/{↓} choose  {Enter} add  {Esc} cancel": "{↑}/{↓} escolher  {Enter} adicionar  {Esc} cancelar",
  "{↑}/{↓} choose  {Enter} open album / download the missing ones  {/} another album  {Esc} back  {?} help": "{↑}/{↓} escolher  {Enter} abrir álbum / baixar as que faltam  {/} outro álbum  {Esc} voltar  {?} ajuda",
- "{↑}/{↓} choose  {Enter} play  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help": "{↑}/{↓} escolher  {Enter} tocar  {N} nova faixa  {e} escolher músicas  {R} renomear  {d} apagar  {?} ajuda",
- "{↑}/{↓} choose  {Enter} play this album  {y} download  {Tab} other tab  {Esc} queue  {?} help": "{↑}/{↓} escolher  {Enter} tocar este álbum  {y} baixar  {Tab} outra aba  {Esc} fila  {?} ajuda",
- "{↑}/{↓} choose  {Enter} play this artist  {y} download  {Tab} other tab  {Esc} queue  {?} help": "{↑}/{↓} escolher  {Enter} tocar esta banda  {y} baixar  {Tab} outra aba  {Esc} fila  {?} ajuda",
  "{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel": "{↑}/{↓} escolher  {Enter} salvar esta letra  {/} pesquisar outro texto  {Esc} cancelar",
  "{↑}/{↓} choose result (preview on the right)   {Enter} save these lyrics   {/} search another text": "{↑}/{↓} escolher resultado (prévia à direita)   {Enter} salvar esta letra   {/} pesquisar outro texto",
  "{↑}/{↓} move   {Enter} add   {Esc} cancel": "{↑}/{↓} navegar   {Enter} adicionar   {Esc} cancelar",
@@ -641,5 +637,23 @@
  "aurora": "aurora",
  "lava lamp": "lâmpada de lava",
  "fireflies": "vaga-lumes",
- "moon": "lua"
+ "moon": "lua",
+ "{x} remove from playlist (a song marked + was only added to the queue: it just leaves the queue)": "{x} tirar da faixa (uma música marcada com + só foi adicionada à fila: ela apenas sai da fila)",
+ "{Del} delete from the computer (the selected or the marked ones; they go to the trash)": "{Del} excluir do computador (a marcada ou as marcadas; vão para a lixeira)",
+ "{a} add the artist's songs to the end of the queue (no playlist changes)": "{a} adicionar as músicas da banda ao fim da fila (nenhuma faixa muda)",
+ "{a} add the album to the end of the queue (no playlist changes)": "{a} adicionar o álbum ao fim da fila (nenhuma faixa muda)",
+ "{a} add the playlist to the end of the queue: it only changes the queue, so adding two playlists doesn't join them": "{a} adicionar a faixa ao fim da fila: só muda a fila, então adicionar duas faixas não junta uma com a outra",
+ "{↑}/{↓} choose  {Enter} play  {a} add to queue  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help": "{↑}/{↓} escolher  {Enter} tocar  {a} pôr na fila  {N} nova faixa  {e} escolher músicas  {R} renomear  {d} apagar  {?} ajuda",
+ "{↑}/{↓} choose  {Enter} play this artist  {a} add to queue  {y} download  {Tab} other tab  {Esc} queue  {?} help": "{↑}/{↓} escolher  {Enter} tocar esta banda  {a} pôr na fila  {y} baixar  {Tab} outra aba  {Esc} fila  {?} ajuda",
+ "{↑}/{↓} choose  {Enter} play this album  {a} add to queue  {y} download  {Tab} other tab  {Esc} queue  {?} help": "{↑}/{↓} escolher  {Enter} tocar este álbum  {a} pôr na fila  {y} baixar  {Tab} outra aba  {Esc} fila  {?} ajuda",
+ "The songs of '{name}' are already in the queue.": "As músicas de '{name}' já estão na fila.",
+ "{n} song of '{name}' added to the end of the queue (no playlist changed).": [
+  "{n} música de '{name}' adicionada ao fim da fila (nenhuma faixa mudou).",
+  "{n} músicas de '{name}' adicionadas ao fim da fila (nenhuma faixa mudou)."
+ ],
+ "+ {n} added": [
+  "+ {n} adicionada",
+  "+ {n} adicionadas"
+ ],
+ "'{song}' removed from the queue (no playlist changed).": "'{song}' tirada da fila (nenhuma faixa mudou)."
 }

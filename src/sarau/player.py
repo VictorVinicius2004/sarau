@@ -191,6 +191,9 @@ class Player:
                          + _(" (have the songs been identified? open sarau once without options)."))
             self.view = (kind, match["key"])
         self.order = list(self.base())  # current queue: indices into self.songs
+        # songs added to the queue (a key, on the Playlists/Artists/Albums tabs) that aren't part of what's
+        # playing: they only live in the queue and never change a playlist
+        self.added = []
         self.pos = 0
         self.cursor = 0
         self.shuffle = False
@@ -373,7 +376,7 @@ class Player:
                 self.order = [cur] + rest
                 self.shuffle = True
             else:
-                self.order = list(self.base())
+                self.order = self.plain_order()
                 self.shuffle = False
             self.pos = self.order.index(cur)
             self.cursor = self.pos if self.shuffle else self.order.index(cur_cursor)
@@ -384,7 +387,7 @@ class Player:
                 return
             cur = self.current()
             self.set_base(sorted(self.base(), key=lambda i: self.name(i).lower()))
-            self.order = list(self.base())
+            self.order = self.plain_order()
             self.shuffle = False
             self.pos = self.order.index(cur)
             self.cursor = self.pos
@@ -400,8 +403,50 @@ class Player:
             elif self.pos == b:
                 self.pos = a
             self.cursor = b
-            if not self.shuffle:  # in normal mode, moving changes the saved order
-                self.set_base(list(self.order))
+            if not self.shuffle:  # in normal mode, moving changes the saved order (of the playlist's own songs)
+                added = set(self.added)
+                self.set_base([i for i in self.order if i not in added])
+                self.added = [i for i in self.order if i in added]
+
+    def plain_order(self):
+        """The queue without shuffle: what's playing, then the songs added to the queue."""
+        base = list(self.base())
+        inside = set(base)
+        self.added = [i for i in self.added if i not in inside and i not in self.deleted]
+        return base + self.added
+
+    def add_to_queue(self, songs):
+        """Adds songs (of a playlist, an artist, an album…) to the end of the queue, without changing any
+        playlist; the ones already in the queue are skipped. Returns how many were added."""
+        with self.lock:
+            queued = set(self.order)
+            new = []
+            for i in songs:
+                if i not in queued and i not in self.deleted:
+                    queued.add(i)
+                    new.append(i)
+            self.order += new
+            self.added += new
+            if new and self.finished:  # the queue had ended: the new songs play next
+                self.play_pos(len(self.order) - len(new))
+            return len(new)
+
+    def drop_from_queue(self, qpos):
+        """Takes the song at queue position qpos out of the queue (only the queue)."""
+        idx = self.order.pop(qpos)
+        if idx in self.added:
+            self.added.remove(idx)
+        self.cursor = max(0, min(self.cursor, len(self.order) - 1))
+        if qpos < self.pos:
+            self.pos -= 1
+        elif not self.order:
+            self.stop()
+        elif qpos == self.pos:
+            if self.stopped:  # nothing playing: just adjust the position, without starting playback
+                self.pos %= len(self.order)
+            else:
+                self.play_pos(self.pos % len(self.order))
+        return idx
 
     # --- playlists ---
     def save(self):
@@ -436,7 +481,7 @@ class Player:
             self.session["queues"][key] = {
                 "active": self.active, "view": list(self.view) if self.view else None,
                 "order": [self.rel(i) for i in self.order], "song": self.rel(cur),
-                "time": at, "shuffle": self.shuffle}
+                "time": at, "shuffle": self.shuffle, "added": [self.rel(i) for i in self.added]}
             self.session.update(last=key, repeat=self.repeat, volume=self.volume)
 
     def save_session(self):
@@ -457,17 +502,22 @@ class Player:
                 return False
             rel = {self.rel(i): i for i in range(len(self.songs)) if i not in self.deleted}
             base = list(self.base())
-            members = set(base)
+            inside = set(base)
+            added = list(dict.fromkeys(rel[r] for r in entry.get("added") or [] if rel.get(r) is not None
+                                       and rel[r] not in inside))
+            members = inside | set(added)
             saved = [rel[r] for r in entry.get("order", []) if rel.get(r) in members]
             if entry.get("shuffle"):  # songs that joined the queue since then go at the end
                 kept = set(saved)
-                order = saved + [i for i in base if i not in kept]
+                order = saved + [i for i in base + added if i not in kept]
             elif self.view:  # artist/album: its order (moved with J/K) only lasts while sarau is open
                 kept = set(saved)
-                order = saved + [i for i in base if i not in kept]
-                self.view_cache[self.view] = order
+                in_view = [i for i in saved if i in inside]
+                self.view_cache[self.view] = in_view + [i for i in base if i not in kept]
+                order = saved + [i for i in base + added if i not in kept]
             else:
-                order = base
+                order = base + added
+            self.added = added
             if not order:
                 return False
             self.order = list(order)
@@ -499,7 +549,7 @@ class Player:
             self.active, self.view = entry["active"], None
         if self.resume():
             return True
-        self.active, self.view = None, None
+        self.active, self.view, self.added = None, None, []
         self.order = list(self.base())
         return False
 
@@ -511,6 +561,7 @@ class Player:
             self.active, self.view = (None, view) if view else (name, None)
             if self.resume(play=True):
                 return
+            self.added = []
             self.order = list(self.base())
             if self.shuffle:
                 random.shuffle(self.order)
@@ -533,6 +584,7 @@ class Player:
             gone = set(old) - members
             queued = set(self.order)
             self.order = [i for i in self.order if i not in gone] + [i for i in new if i not in queued]
+            self.added = [i for i in self.added if i not in members]  # added songs that joined the playlist
             if cur in self.order:
                 self.pos = self.order.index(cur)
                 self.cursor = min(self.cursor, len(self.order) - 1)
@@ -547,10 +599,18 @@ class Player:
             if idx in lst:
                 return False
             lst.append(idx)
-            if self.active == name:
-                self.order.append(idx)
+            if self.active == name and not self.view:
+                self.into_active(idx)
             self.save()
             return True
+
+    def into_active(self, idx):
+        """A song joined the playlist that's playing: it goes into the queue (if it was only added to the
+        queue, it now belongs to the playlist)."""
+        if idx in self.added:
+            self.added.remove(idx)
+        elif idx not in self.order:
+            self.order.append(idx)
 
     def insert_in_playlist(self, name, idx, after=(), before=()):
         """Puts the song in the playlist (created if needed) right after the last of after that is in it
@@ -563,8 +623,8 @@ class Player:
             if at is None:
                 at = next((lst.index(i) for i in before if i in lst), len(lst))
             lst.insert(at, idx)
-            if self.active == name:
-                self.order.append(idx)
+            if self.active == name and not self.view:
+                self.into_active(idx)
             self.save()
             return True
 
@@ -583,9 +643,12 @@ class Player:
             self.session = load_session(self.folder)
             if self.active is not None and self.active not in self.lists:
                 self.lists[self.active] = [i for i in self.order if i not in gone]
+            self.added = [i for i in self.added if i not in gone]
             if self.view is None:  # playing all songs or a playlist: its new songs go into the queue
                 queued = set(self.order)
                 self.order += [i for i in self.base() if i not in queued]
+                inside = set(self.base())
+                self.added = [i for i in self.added if i not in inside]
             self.meta_changed()
         for p in new:
             probe_later(p)
@@ -596,6 +659,9 @@ class Player:
     def remove_from_active(self, qpos):
         """Removes the song at queue position qpos from the active playlist. Returns a message."""
         with self.lock:
+            if 0 <= qpos < len(self.order) and self.order[qpos] in self.added:
+                idx = self.drop_from_queue(qpos)
+                return _("'{song}' removed from the queue (no playlist changed).", song=self.name(idx))
             if self.view:
                 return _("Artists and albums are automatic — to change them, edit the song with i.")
             if self.active is None:
@@ -603,17 +669,10 @@ class Player:
                          all=ALL)
             if len(self.order) == 1:
                 return _("It's the last song in the playlist — to delete the playlist use f and then d.")
-            idx = self.order.pop(qpos)
+            idx = self.order[qpos]
             self.lists[self.active].remove(idx)
             self.save()
-            self.cursor = min(self.cursor, len(self.order) - 1)
-            if qpos < self.pos:
-                self.pos -= 1
-            elif qpos == self.pos:
-                if self.stopped:  # nothing playing: just adjust the position, without starting playback
-                    self.pos %= len(self.order)
-                else:
-                    self.play_pos(self.pos % len(self.order))
+            self.drop_from_queue(qpos)
             return _("'{song}' removed from the playlist '{pl}' (the file stays on the computer).",
                      song=self.name(idx), pl=self.active)
 
@@ -673,17 +732,7 @@ class Player:
             if self.active in emptied or (self.view and not self.base()):
                 self.switch(None)
             elif idx in self.order:
-                qpos = self.order.index(idx)
-                self.order.pop(qpos)
-                if qpos < self.pos:
-                    self.pos -= 1
-                elif not self.order:  # it was the last song in the folder
-                    self.stop()
-                elif qpos == self.pos:
-                    if self.stopped:  # nothing playing: just adjust the position, without starting playback
-                        self.pos %= len(self.order)
-                    else:
-                        self.play_pos(self.pos % len(self.order))
+                self.drop_from_queue(self.order.index(idx))
             self.cursor = max(0, min(self.cursor, len(self.order) - 1))
             msg = _("'{name}' went to the trash (it can be restored from the file manager).",
                     name=name) + lyr_note
@@ -846,11 +895,16 @@ class Player:
     def queue_if_in_view(self, idx):
         """A song that now belongs to the artist/album playing (just downloaded and identified, or edited
         with i) goes to the end of the queue."""
-        if not self.view or idx in self.deleted or idx in self.order:
+        if not self.view or idx in self.deleted:
             return
         if self.song_key(idx, self.view[0]) != self.view[1]:
             return
-        self.order.append(idx)
+        if idx in self.added:
+            self.added.remove(idx)
+        elif idx in self.order:
+            return
+        else:
+            self.order.append(idx)
         cache = self.view_cache.get(self.view)
         if cache is not None and idx not in cache:
             cache.append(idx)

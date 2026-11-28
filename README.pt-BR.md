@@ -139,6 +139,8 @@ Dentro do programa, aperte **`?`** para ver todos os atalhos da aba atual. Os pr
 | `/` | filtra a fila |
 | `m` / `M` | marca uma música / todas as visíveis |
 | `a` | adiciona as marcadas a uma faixa |
+| `a` (nas abas Faixas, Bandas ou Álbuns) | põe a faixa, banda ou álbum no fim da fila, sem mudar nenhuma faixa |
+| `x` | tira a música da faixa (as marcadas com `+`, só adicionadas à fila, apenas saem da fila) |
 | `Del` | manda as marcadas para a lixeira |
 | `l`, `b`, `t` | mostra a letra, busca a letra, sincroniza à mão |
 | `y` | busca uma música no YouTube |

@@ -71,7 +71,8 @@ HELP = {
         _("{space} pause   {n}/{p} next/previous   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} jump to 0%-90%   {+}/{-} volume"),
         _("{↑}/{↓} move   {Enter} play   {K}/{J} move song (saved)   {s} shuffle   {o} A-Z order   {r} repeat"),
         _("{m} mark/unmark song   {M} mark all visible   {a} add to playlist (the selected or the marked ones)"),
-        _("{x} remove from playlist   {Del} delete from the computer (the selected or the marked ones; they go to the trash)"),
+        _("{x} remove from playlist (a song marked + was only added to the queue: it just leaves the queue)"),
+        _("{Del} delete from the computer (the selected or the marked ones; they go to the trash)"),
         _("{Esc} clears filter / marks   (tip: {/} filters, {M} marks everything left and {Del} deletes them at once)"),
         _("{f} playlists, artists and albums   {N} new playlist"),
         _("{i} edit song name/artist/album   {I} identify artist/album online"),
@@ -84,10 +85,12 @@ HELP = {
     ],
     "artists": [
         _("{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)"),
+        _("{a} add the artist's songs to the end of the queue (no playlist changes)"),
         _("The list on the right shows the selected artist's songs   {Esc} or {f} back to the queue"),
     ],
     "albums": [
         _("{↑}/{↓} choose   {Enter} play the album (in disc order)"),
+        _("{a} add the album to the end of the queue (no playlist changes)"),
         _("The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue"),
     ],
     "add": [
@@ -112,6 +115,7 @@ HELP = {
     ],
     "playlists": [
         _("{↑}/{↓} move   {Enter} play   {N} new playlist   (on your playlists: {e} choose songs   {R} rename   {d} delete)"),
+        _("{a} add the playlist to the end of the queue: it only changes the queue, so adding two playlists doesn't join them"),
         _("Artists and albums are created automatically from the songs' information   {Esc} back to the queue"),
     ],
     "edit": [
@@ -156,9 +160,9 @@ EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", "
 # shortcut line in the footer (the rest is in the help, ? key)
 FOOTER = {
     "queue": _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit"),
-    "playlists": _("{↑}/{↓} choose  {Enter} play  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help"),
-    "artists": _("{↑}/{↓} choose  {Enter} play this artist  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
-    "albums": _("{↑}/{↓} choose  {Enter} play this album  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "playlists": _("{↑}/{↓} choose  {Enter} play  {a} add to queue  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help"),
+    "artists": _("{↑}/{↓} choose  {Enter} play this artist  {a} add to queue  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "albums": _("{↑}/{↓} choose  {Enter} play this album  {a} add to queue  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
     "youtube": _("{/} search  {A} download album  {↑}/{↓} choose  {Enter} download  {Tab} other tab  {Esc} queue  {?} help"),
     "album": _("{↑}/{↓} choose  {Enter} open album / download the missing ones  {/} another album  {Esc} back  {?} help"),
     "search": _("{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel"),
@@ -791,18 +795,23 @@ class UI:
         self.marked &= set(pl.order)  # marks on songs that left the queue no longer count
         if self.marked:
             right = "✔ " + _n("{n} marked", "{n} marked", len(self.marked)) + " · " + right
-        self.box(y, x, h, w, _("Queue · {what}", what=pl.label()), right=right)
+        what = pl.label()
+        if pl.added:  # songs added to the queue with a, beyond what's playing
+            what += " " + _n("+ {n} added", "+ {n} added", len(pl.added))
+        self.box(y, x, h, w, _("Queue · {what}", what=what), right=right)
         iw = w - 4
         nw, aw, bw = self.song_cols(iw)
         head = "     #  " + _("Song").ljust(nw + 2) + _("Artist").ljust(aw + 2) + \
             (_("Album").ljust(bw + 2) if bw else "") + " " + _("Time")
         self.put(y + 1, x + 2, head, self.col(P["faint"], bold=True), maxw=iw)
         eq = EQ_FRAMES[int(time.time() * 4) % len(EQ_FRAMES)] if not pl.paused else " ⏸ "
+        added = set(pl.added)
         rows = []
         for q in vis:
             s = pl.order[q]
             playing = q == pl.pos
-            rows.append(self.song_segments(s, iw, (eq if playing else "   "), str(q + 1), playing, s in self.marked))
+            lead = eq if playing else " + " if s in added else "   "
+            rows.append(self.song_segments(s, iw, lead, str(q + 1), playing, s in self.marked))
         self.vis = vis
         if not rows:
             self.center(y + 3, x + 1, w - 2, _("no song matches the filter"),
@@ -1450,6 +1459,8 @@ class UI:
             self.filter = ""
             self.mode = "queue"
             self.say(_("Playing: {what}.", what=pl.label()))
+        elif k == ord("a"):
+            self.add_item_to_queue(items[c])
         elif k in (ord("e"), ord("R"), ord("d")):
             if kind == "all":
                 self.say(_("'{all}' can't be edited — create a playlist with N.",
@@ -1469,6 +1480,29 @@ class UI:
                 self.delete_playlist_ask(sel)
 
     key_playlists = key_artists = key_albums = key_menu
+
+    def item_name(self, item):
+        kind, key = item
+        if kind == "all":
+            return ALL
+        if kind == "playlist":
+            return key
+        g = self.pl.group(item)
+        return g["name"] if g else ""
+
+    def add_item_to_queue(self, item):
+        """a on the Playlists/Artists/Albums tabs: the songs of the playlist, artist or album go to the end of
+        the queue; no playlist changes (adding two playlists doesn't join them)."""
+        pl, songs, name = self.pl, self.item_songs(item), self.item_name(item)
+        if not songs:
+            self.say(_("No songs here yet — download some on the Download tab (y)."))
+            return
+        n = pl.add_to_queue(songs)
+        if not n:
+            self.say(_("The songs of '{name}' are already in the queue.", name=name))
+        else:
+            self.say(_n("{n} song of '{name}' added to the end of the queue (no playlist changed).",
+                        "{n} songs of '{name}' added to the end of the queue (no playlist changed).", n, name=name))
 
     def key_stats(self, k):
         if k in (27, ord("f")):

@@ -134,6 +134,8 @@ Inside the program, press **`?`** to see every shortcut of the current tab. The 
 | `/` | filters the queue |
 | `m` / `M` | marks one song / all visible songs |
 | `a` | adds the marked songs to a playlist |
+| `a` (on the Playlists, Artists or Albums tab) | adds the playlist, artist or album to the end of the queue, without changing any playlist |
+| `x` | removes the song from the playlist (songs marked `+`, only added to the queue, just leave the queue) |
 | `Del` | sends the marked songs to the trash |
 | `l`, `b`, `t` | shows the lyrics, searches for lyrics, syncs them by hand |
 | `y` | searches YouTube for a song |
