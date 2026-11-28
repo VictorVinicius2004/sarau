@@ -52,7 +52,6 @@
  "--backup saves in a single file everything sarau keeps about the music folder: playlists, song order, artist/album of each song, listening stats, where each queue stopped, lyrics and covers. --restore puts it back into the default music folder (choose it first with --music-dir), without overwriting what is already there.": "--backup guarda num único arquivo tudo o que o sarau mantém sobre a pasta de músicas: faixas, ordem das músicas, banda/álbum de cada música, estatísticas de escuta, onde cada fila parou, letras e capas. --restore coloca tudo de volta na pasta de músicas padrão (escolha antes com --music-dir), sem sobrescrever o que já está lá.",
  "--restore always goes into the default music folder; to use another one, choose it first with: sarau --music-dir FOLDER": "--restore sempre vai para a pasta de músicas padrão; para usar outra, escolha antes com: sarau --music-dir PASTA",
  "--uninstall removes sarau and everything it created, except your music files. The --keep-* options keep parts of it.": "--uninstall remove o sarau e tudo o que ele criou, menos os seus arquivos de música. As opções --keep-* mantêm partes disso.",
- "--with-songs only works together with --backup.": "--with-songs só vale junto com --backup.",
  "-o/--output only works together with --export.": "-o/--output só vale junto com --export.",
  ".": ",",
  "60×14.": "menos 60×14.",
@@ -77,7 +76,6 @@
  "All songs in this queue were edited by hand — nothing to identify.": "Todas as músicas desta fila foram editadas à mão — nada para identificar.",
  "already downloaded": "já está baixada",
  "already in this playlist": "já está nesta faixa",
- "also put the music files in the backup (it gets as big as the folder)": "coloca também os arquivos de música no backup (ele fica do tamanho da pasta)",
  "also remove the yt-dlp in ~/.local/bin (the one install.sh downloads)": "também remove o yt-dlp de ~/.local/bin (o que o install.sh baixa)",
  "Also send its {n} song to the trash{note}? (y/n, Esc cancels everything): ": [
   "Mandar também a {n} música dela para a lixeira{note}? (s/n, Esc cancela tudo): ",
@@ -169,7 +167,6 @@
  "Error: yt-dlp is not installed (it is what downloads the songs). Install it with: {hint}": "Erro: o yt-dlp não está instalado (é ele que baixa as músicas). Instale com: {hint}",
  "exported on {date}": "exportado em {date}",
  "FILE": "ARQUIVO",
- "file for --export (default: print on the screen)": "arquivo do --export (padrão: mostra na tela)",
  "Filter cleared.": "Filtro limpo.",
  "filter: “{f}” · {n} of {total}": "filtro: “{f}” · {n} de {total}",
  "FOLDER": "PASTA",
@@ -558,7 +555,6 @@
  "sarau is open on this folder. Import inside it, with :import FILE (or close it before importing here).": "O sarau está aberto nesta pasta. Importe dentro dele, com :import ARQUIVO (ou feche-o antes de importar aqui).",
  " — the playlists fill in as they download.": " — as faixas vão se completando conforme baixam.",
  ":backup [FILE] [--with-songs]": ":backup [ARQUIVO] [--with-songs]",
- ":export TARGET [-o FILE]": ":export ALVO [-o ARQUIVO]",
  ":help": ":help",
  ":import FILE": ":import ARQUIVO",
  ":lang CODE": ":lang CÓDIGO",
@@ -582,7 +578,6 @@
  "interface language for the next time sarau opens (list shows the installed ones)": "idioma da interface na próxima vez que o sarau abrir (list mostra os instalados)",
  "it was already in the download queue": "já estava na fila de downloads",
  "puts a backup back into this music folder, without overwriting what is already here": "devolve um backup para esta pasta de músicas, sem sobrescrever o que já está aqui",
- "saves a song list to a text file: all, or the name of a playlist, album or artist": "salva uma lista de músicas num arquivo de texto: all/tudo, ou o nome de uma faixa, álbum ou banda",
  "saves playlists, stats, lyrics, covers and where each queue stopped in one file (--with-songs: the music files too)": "salva faixas, estatísticas, letras, capas e onde cada fila parou num só arquivo (--with-songs: os arquivos de música também)",
  "shows this list": "mostra esta lista",
  "{file} does not exist.": "{file} não existe.",
@@ -655,5 +650,20 @@
   "+ {n} adicionada",
   "+ {n} adicionadas"
  ],
- "'{song}' removed from the queue (no playlist changed).": "'{song}' tirada da fila (nenhuma faixa mudou)."
+ "'{song}' removed from the queue (no playlist changed).": "'{song}' tirada da fila (nenhuma faixa mudou).",
+ "--with-songs only works together with --backup or --export.": "--with-songs só vale junto com --backup ou --export.",
+ "also take the music files: in the backup (it gets as big as the folder) or, with --export, in a folder together with the list": "leva também os arquivos de música: no backup (ele fica do tamanho da pasta) ou, com --export, numa pasta junto com a lista",
+ "file for --export (default: print on the screen); with --with-songs, the folder": "arquivo do --export (padrão: mostra na tela); com --with-songs, a pasta",
+ ":export TARGET [-o FILE] [--with-songs]": ":export ALVO [-o ARQUIVO] [--with-songs]",
+ "saves a song list to a text file: all, or the name of a playlist, album or artist (--with-songs: a folder with the list and the music files)": "salva uma lista de músicas num arquivo de texto: all/tudo, ou o nome de uma faixa, álbum ou banda (--with-songs: uma pasta com a lista e os arquivos de música)",
+ "copying {n} of {total}: {name}": "copiando {n} de {total}: {name}",
+ "writing the list": "escrevendo a lista",
+ "Could not copy {file}: {err}": "Não foi possível copiar {file}: {err}",
+ "{n} song exported ({what}) to the folder {dir}: the list {file} and the music file ({size}).": [
+  "{n} música exportada ({what}) para a pasta {dir}: a lista {file} e o arquivo de música ({size}).",
+  "{n} músicas exportadas ({what}) para a pasta {dir}: a lista {file} e os arquivos de música ({size})."
+ ],
+ "On another computer, import the list and the songs are copied from the folder instead of downloaded.": "Em outro computador, importe a lista: as músicas são copiadas da pasta em vez de baixadas.",
+ "copying": "copiando",
+ "copied from the list's folder": "copiada da pasta da lista"
 }

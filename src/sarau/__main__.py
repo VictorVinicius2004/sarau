@@ -1,7 +1,8 @@
 """sarau — terminal music player: queue, playlists, artists, albums, covers, lyrics and YouTube.
 
 Usage: sarau [FOLDER] [-a] [-f NAME | -b ARTIST | -l ALBUM] [--lang CODE]
-       sarau [FOLDER] --export TARGET [-o FILE]     (TARGET: all, a playlist, an album or an artist)
+       sarau [FOLDER] --export TARGET [-o FILE] [--with-songs]   (TARGET: all, a playlist, an album or an artist;
+                                                    --with-songs: a folder with the list and the music files)
        sarau [FOLDER] --import FILE
        sarau [FOLDER] --backup [FILE] [--with-songs]   (everything saved, in one file)
        sarau --restore FILE                            (into the default music folder)
@@ -85,7 +86,7 @@ def main():
     ap.add_argument("--export", metavar=_("TARGET"),
                     help=_("save the song list to a text file: all, or the name of a playlist, album or artist"))
     ap.add_argument("-o", "--output", metavar=_("FILE"),
-                    help=_("file for --export (default: print on the screen)"))
+                    help=_("file for --export (default: print on the screen); with --with-songs, the folder"))
     ap.add_argument("--import", dest="import_list", metavar=_("FILE"),
                     help=_("download the songs on a list (skips the ones already downloaded); creates/completes its playlists"))
     bk = ap.add_argument_group(_("backup"),
@@ -96,7 +97,8 @@ def main():
     bk.add_argument("--backup", nargs="?", const="", metavar=_("FILE"),
                     help=_("create the backup (default: sarau-backup-DATE.tar.gz in the current folder)"))
     bk.add_argument("--with-songs", action="store_true",
-                    help=_("also put the music files in the backup (it gets as big as the folder)"))
+                    help=_("also take the music files: in the backup (it gets as big as the folder) or, with "
+                           "--export, in a folder together with the list"))
     bk.add_argument("--restore", metavar=_("FILE"), help=_("restore a backup made with --backup"))
     un = ap.add_argument_group(_("uninstalling"),
                                _("--uninstall removes sarau and everything it created, except your music files. "
@@ -143,8 +145,8 @@ def main():
         sys.exit(_("The --keep-*, --remove-yt-dlp, --dry-run and -y options only work together with --uninstall."))
     if opts.uninstall:
         sys.exit(run_uninstall(opts))
-    if opts.with_songs and opts.backup is None:
-        sys.exit(_("--with-songs only works together with --backup."))
+    if opts.with_songs and opts.backup is None and not opts.export:
+        sys.exit(_("--with-songs only works together with --backup or --export."))
     if opts.restore is not None:
         if opts.backup is not None or opts.export or opts.import_list:
             sys.exit(_("Use --restore alone (not with --backup, --export or --import)."))
@@ -188,7 +190,7 @@ def main():
     if opts.output and not opts.export:
         sys.exit(_("-o/--output only works together with --export."))
     if opts.export:
-        run_export(folder, opts.export, opts.output)
+        run_export(folder, opts.export, opts.output, opts.with_songs)
         sys.exit(0)
     if opts.import_list:
         run_import(folder, opts.import_list)

@@ -154,7 +154,12 @@ Dentro do programa, aperte **`?`** para ver todos os atalhos da aba atual. Os pr
 sarau --export all -o musicas.txt         # todas as músicas ("tudo" também vale)
 sarau --export "Minha faixa" -o faixa.txt # uma faixa, um álbum ou uma banda
 sarau --import musicas.txt                # baixa as que faltam e cria ou completa as faixas
+sarau --export "Minha faixa" -o estudo --with-songs   # uma pasta "estudo" com estudo.txt e os arquivos de música
 ```
+
+Por padrão o export é só o arquivo de texto. Com `--with-songs` ele vira uma pasta com a lista e uma cópia do arquivo
+de cada música (exportar de novo na mesma pasta só copia o que mudou). Ao importar essa lista, neste ou em outro
+computador, as músicas são copiadas da pasta em vez de baixadas; as que não estiverem lá são baixadas como sempre.
 
 O arquivo tem uma música por linha. O álbum e a duração são opcionais, então dá para escrever a lista à mão:
 
@@ -194,6 +199,7 @@ o comando, como na linha de comando:
 ```
 :export all -o musicas.txt          todas as músicas (ou uma faixa, um álbum ou uma banda)
 :export Minha faixa -o faixa.txt    as aspas são opcionais
+:export Minha faixa --with-songs    uma pasta com a lista e os arquivos de música
 :import musicas.txt                 as que faltam entram na fila de downloads e as faixas se completam conforme chegam
 :backup ~/backup.tar --with-songs
 :restore ~/backup.tar               na pasta de músicas aberta
@@ -205,7 +211,7 @@ o comando, como na linha de comando:
 abriu o sarau. Backup e restauração rodam em segundo plano, então a música continua tocando, e o resultado aparece
 numa janela quando terminam. Dentro do sarau, o `:backup` também leva o que só estava na memória (onde a fila está
 agora e as estatísticas mais recentes), e o `:restore` vai direto para o sarau aberto: as faixas e músicas
-restauradas aparecem na hora. Sem `-o`, o `:export` salva em `NOME.txt`.
+restauradas aparecem na hora. Sem `-o`, o `:export` salva em `NOME.txt` (ou, com `--with-songs`, na pasta `NOME`).
 
 ## Idiomas
 

@@ -149,7 +149,13 @@ Inside the program, press **`?`** to see every shortcut of the current tab. The 
 sarau --export all -o songs.txt            # every song
 sarau --export "My playlist" -o list.txt   # a playlist, an album or an artist
 sarau --import songs.txt                   # downloads the missing songs and creates or completes the playlists
+sarau --export "My playlist" -o study --with-songs   # a folder "study" with study.txt and the music files
 ```
+
+By default the export is only the text file. With `--with-songs` it is a folder holding the list and a copy of each
+song's file (exporting again into the same folder only copies what changed). Importing that list, on this or
+another computer, copies the songs from the folder instead of downloading them; the ones that aren't there are
+downloaded as usual.
 
 The file has one song per line. The album and the duration are optional, so you can write a list by hand:
 
@@ -189,6 +195,7 @@ as you would on the command line:
 ```
 :export all -o songs.txt          every song (or a playlist, an album or an artist)
 :export My playlist -o list.txt   quotes are optional
+:export My playlist --with-songs  a folder with the list and the music files
 :import songs.txt                 the missing songs join the Download queue, the playlists fill in as they arrive
 :backup ~/backup.tar --with-songs
 :restore ~/backup.tar             into the open music folder
@@ -200,7 +207,7 @@ as you would on the command line:
 sarau from. Backup and restore run in the background, so the music keeps playing, and the result shows up in a
 window when they finish. Inside sarau, `:backup` also has what was only in memory (where the queue is now and the
 latest stats), and `:restore` goes straight into the open sarau: the restored playlists and songs show up right
-away. Without `-o`, `:export` saves to `NAME.txt`.
+away. Without `-o`, `:export` saves to `NAME.txt` (or, with `--with-songs`, to the folder `NAME`).
 
 ## Languages
 

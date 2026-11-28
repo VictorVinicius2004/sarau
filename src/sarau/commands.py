@@ -1,7 +1,8 @@
 """Commands typed inside sarau after ":" — the same ones as on the command line (--export, --import,
 --backup, --restore, --lang), without having to close sarau.
 
-  :export TARGET [-o FILE]     a song list (all, a playlist, an album or an artist)
+  :export TARGET [-o FILE] [--with-songs]   a song list (all, a playlist, an album or an artist); with
+                               --with-songs, a folder with the list and the music files
   :import FILE                 downloads the missing songs (in the Download queue) and fills in the playlists
   :backup [FILE] [--with-songs]
   :restore FILE                into the open music folder; what is open is merged, nothing is overwritten
@@ -22,11 +23,13 @@ from .backup import default_name, download_question, fetch_missing, make_backup,
 from .config import load_config, save_config
 from .i18n import _, _n, available_langs, is_yes, LANG, match_lang
 from .library import Failed, install_hint, safe_filename, short_path
-from .transfer import entry_item, entry_key, owned_songs, read_list, write_export
+from .transfer import (entry_item, entry_key, export_folder, owned_songs, read_list, write_export,
+                       write_export_with_songs)
 
 COMMANDS = {  # name: (how to use it, what it does)
-    "export": (_(":export TARGET [-o FILE]"),
-               _("saves a song list to a text file: all, or the name of a playlist, album or artist")),
+    "export": (_(":export TARGET [-o FILE] [--with-songs]"),
+               _("saves a song list to a text file: all, or the name of a playlist, album or artist "
+                 "(--with-songs: a folder with the list and the music files)")),
     "import": (_(":import FILE"),
                _("downloads the songs on a list that you don't have yet and creates/completes its playlists")),
     "backup": (_(":backup [FILE] [--with-songs]"),
@@ -111,6 +114,8 @@ def cmd_help(ui, words):
 
 
 def cmd_export(ui, words):
+    with_songs = "--with-songs" in words
+    words = [w for w in words if w != "--with-songs"]
     target, output, n = [], None, 0
     while n < len(words):
         w = words[n]
@@ -126,10 +131,16 @@ def cmd_export(ui, words):
     if not target:
         raise Failed(_("Say what to export: {usage}  (TARGET: all, a playlist, an album or an artist)",
                        usage=COMMANDS["export"][0]))
+    pl = ui.pl
+    if with_songs:
+        folder, list_file = export_folder(output or safe_filename(target))
+        if not may_write(ui, list_file):
+            return
+        background(ui, _("Export"), lambda progress: [write_export_with_songs(pl, target, folder, progress)])
+        return
     output = os.path.abspath(os.path.expanduser(output or safe_filename(target) + ".txt"))
     if not may_write(ui, output):
         return
-    pl = ui.pl
     background(ui, _("Export"), lambda progress: [write_export(pl, target, short_path(output))])
 
 
@@ -214,7 +225,7 @@ def cmd_import(ui, words):
                 if not waiting:
                     todo.append(e)
                 waiting.append((playlist, slots, pos))
-    if todo and not shutil.which("yt-dlp"):
+    if any(not e["file"] for e in todo) and not shutil.which("yt-dlp"):
         raise Failed(_("Error: yt-dlp is not installed (it is what downloads the songs). Install it with: {hint}",
                        hint=install_hint("yt-dlp")))
     for playlist, slots, pos in placed:  # the songs already downloaded go into the playlists now

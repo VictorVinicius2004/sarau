@@ -2178,7 +2178,8 @@ class UI:
         d["cur"], d["running"] = None, False
 
     def download(self, item, tmp):
-        return yt_download(item, self.pl.folder, tmp, lambda txt: self.dl.__setitem__("pct", txt))
+        from .transfer import get_song  # an imported list's song may come from a file next to the list
+        return get_song(item, self.pl.folder, tmp, lambda txt: self.dl.__setitem__("pct", txt))
 
     def add_items(self):
         return sorted(self.pl.lists, key=str.lower) + [None]
