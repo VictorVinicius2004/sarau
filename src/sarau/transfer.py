@@ -29,8 +29,8 @@ def export_songs(pl, target):
     if t in ("all", "tudo", norm(ALL)):
         out = []
         for b in sorted(pl.bands(), key=lambda g: g["name"].lower()):
-            out += pl.view_songs(("banda", b["key"]))
-        rest = sorted((i for i in pl.manual if not pl.song_key(i, "banda")), key=lambda i: pl.name(i).lower())
+            out += pl.view_songs(("artist", b["key"]))
+        rest = sorted((i for i in pl.manual if not pl.song_key(i, "artist")), key=lambda i: pl.name(i).lower())
         return _("all songs"), None, out + rest
     lists = [n for n in pl.lists if n.lower() == target.lower()] or [n for n in pl.lists if norm(n) == t]
     if lists:
@@ -46,7 +46,7 @@ def export_songs(pl, target):
             pl.view_songs(("album", g["key"]))
     bands = [g for g in pl.bands() if norm(g["name"]) == t]
     if bands:
-        return _("artist {name}", name=bands[0]["name"]), None, pl.view_songs(("banda", bands[0]["key"]))
+        return _("artist {name}", name=bands[0]["name"]), None, pl.view_songs(("artist", bands[0]["key"]))
     msg = _("Nothing found named '{target}'. Use all, the name of a playlist, an album or an artist.",
             target=target)
     if pl.lists:
@@ -62,7 +62,7 @@ def song_line(pl, i, dur):
 
 def export_text(pl, target):
     """(text of the list, what was exported, number of songs) for --export and :export."""
-    title, faixa, members = export_songs(pl, target)
+    title, playlist, members = export_songs(pl, target)
     if not members:
         raise Failed(_("There are no songs to export."))
     import concurrent.futures
@@ -71,8 +71,8 @@ def export_text(pl, target):
     lines = ["# sarau · " + title + " · " + _n("{n} song", "{n} songs", len(members))
              + " · " + _("exported on {date}", date=time.strftime(_("%Y-%m-%d"))),
              _("# One song per line: Artist - Album - Song [duration]. Import with: sarau --import FILE")]
-    if faixa:
-        lines.append(f"# playlist: {faixa}")
+    if playlist:
+        lines.append(f"# playlist: {playlist}")
     lines += [song_line(pl, i, d) for i, d in zip(members, durs)]
     return "\n".join(lines) + "\n", title, len(members)
 
@@ -160,7 +160,7 @@ def entry_key(e):
 def entry_item(e):
     """Download of a line of the list (searched on YouTube by artist and name)."""
     key = entry_key(e)
-    return {"id": f"lista:{key[0]}:{key[1]}", "url": None, "name": e["title"], "mbtitle": e["title"],
+    return {"id": f"list:{key[0]}:{key[1]}", "url": None, "name": e["title"], "mbtitle": e["title"],
             "search": " ".join(p for p in (e["artist"], e["title"]) if p), "dur": e["dur"],
             "title": None, "channel": None,
             "hint": ({"artist": e["artist"]} if e["artist"] else {})
@@ -195,10 +195,10 @@ def run_import(folder, path):
     have, got, failed, lists_new, lists_more = 0, 0, [], [], {}
     n = 0
     try:
-        for faixa, entries in sections:
-            if faixa:
-                status(_("Playlist “{name}”", name=faixa)
-                       + (_(" (already exists: only the missing songs are added to it)") if faixa in pl.lists
+        for playlist, entries in sections:
+            if playlist:
+                status(_("Playlist “{name}”", name=playlist)
+                       + (_(" (already exists: only the missing songs are added to it)") if playlist in pl.lists
                           else _(" (new)")), end=True)
             for e in entries:
                 n += 1
@@ -227,15 +227,15 @@ def run_import(folder, path):
                                              cmd=" ".join(cmd) if cmd else install_hint("yt-dlp")), end=True)
                     finally:
                         shutil.rmtree(tmp, ignore_errors=True)
-                if faixa and idx is not None:
+                if playlist and idx is not None:
                     with pl.lock:
-                        if faixa not in pl.lists:
-                            pl.lists[faixa] = []
-                            lists_new.append(faixa)
-                        if idx not in pl.lists[faixa]:
-                            pl.lists[faixa].append(idx)
-                            if faixa not in lists_new:
-                                lists_more[faixa] = lists_more.get(faixa, 0) + 1
+                        if playlist not in pl.lists:
+                            pl.lists[playlist] = []
+                            lists_new.append(playlist)
+                        if idx not in pl.lists[playlist]:
+                            pl.lists[playlist].append(idx)
+                            if playlist not in lists_new:
+                                lists_more[playlist] = lists_more.get(playlist, 0) + 1
                         pl.save()
     except KeyboardInterrupt:
         status(_("Interrupted — what was already downloaded stays saved."),

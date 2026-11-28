@@ -44,3 +44,24 @@ def save_config(cfg):
 UTF8 = {"text": True, "encoding": "utf-8", "errors": "replace"}  # output of programs, whatever the locale
 EXTS = {".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wma", ".webm", ".mka"}
 STATE_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "sarau")
+
+
+def migrate_old_files():
+    """Data folders/files that older versions named in Portuguese get their English names."""
+    for old, new in (("letras", "lyrics"), ("capas", "covers"), ("renomeacoes.log", "renames.log")):
+        old, new = os.path.join(STATE_DIR, old), os.path.join(STATE_DIR, new)
+        if os.path.exists(old) and not os.path.exists(new):
+            try:
+                os.rename(old, new)
+            except OSError:
+                pass
+    covers = os.path.join(STATE_DIR, "covers")
+    for f in os.listdir(covers) if os.path.isdir(covers) else []:
+        if f.endswith(".sem-capa"):  # "album without a cover" marker
+            try:
+                os.replace(os.path.join(covers, f), os.path.join(covers, f[:-len(".sem-capa")] + ".no-cover"))
+            except OSError:
+                pass
+
+
+migrate_old_files()

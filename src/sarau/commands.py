@@ -199,7 +199,7 @@ def cmd_import(ui, words):
     job = {"file": os.path.basename(path), "total": sum(len(e) for _, e in sections), "have": 0, "got": 0,
            "failed": [], "new": [], "more": {}, "busy": 0, "waiting": {}, "pending": 0}
     placed, todo = [], []
-    for faixa, entries in sections:
+    for playlist, entries in sections:
         slots = [None] * len(entries)
         for pos, e in enumerate(entries):
             key = entry_key(e)
@@ -207,18 +207,18 @@ def cmd_import(ui, words):
             if idx is not None:
                 job["have"] += 1
                 slots[pos] = idx
-                if faixa:
-                    placed.append((faixa, slots, pos))
+                if playlist:
+                    placed.append((playlist, slots, pos))
             else:
                 waiting = job["waiting"].setdefault(key, [])
                 if not waiting:
                     todo.append(e)
-                waiting.append((faixa, slots, pos))
+                waiting.append((playlist, slots, pos))
     if todo and not shutil.which("yt-dlp"):
         raise Failed(_("Error: yt-dlp is not installed (it is what downloads the songs). Install it with: {hint}",
                        hint=install_hint("yt-dlp")))
-    for faixa, slots, pos in placed:  # the songs already downloaded go into the playlists now
-        place(pl, job, faixa, slots, pos)
+    for playlist, slots, pos in placed:  # the songs already downloaded go into the playlists now
+        place(pl, job, playlist, slots, pos)
     with pl.lock:
         job["pending"] = len(todo)
     for e in todo:
@@ -238,27 +238,27 @@ def cmd_import(ui, words):
         finish(ui, job)
 
 
-def place(pl, job, faixa, slots, pos):
+def place(pl, job, playlist, slots, pos):
     """Puts the song of slots[pos] in the playlist, in the order it has on the list."""
-    new = faixa not in pl.lists
-    if pl.insert_in_playlist(faixa, slots[pos], after=[i for i in slots[:pos] if i is not None],
+    new = playlist not in pl.lists
+    if pl.insert_in_playlist(playlist, slots[pos], after=[i for i in slots[:pos] if i is not None],
                              before=[i for i in slots[pos + 1:] if i is not None]):
-        if new and faixa not in job["new"]:
-            job["new"].append(faixa)
-        elif faixa not in job["new"]:
-            job["more"][faixa] = job["more"].get(faixa, 0) + 1
+        if new and playlist not in job["new"]:
+            job["new"].append(playlist)
+        elif playlist not in job["new"]:
+            job["more"][playlist] = job["more"].get(playlist, 0) + 1
 
 
 def done(ui, job, key, idx):
     pl = ui.pl
     with pl.lock:
         job["got"] += 1
-        for n, (faixa, slots, pos) in enumerate(job["waiting"].pop(key, [])):
+        for n, (playlist, slots, pos) in enumerate(job["waiting"].pop(key, [])):
             slots[pos] = idx
             if n:  # the same song a second time on the list
                 job["have"] += 1
-            if faixa:
-                place(pl, job, faixa, slots, pos)
+            if playlist:
+                place(pl, job, playlist, slots, pos)
         job["pending"] -= 1
         last = not job["pending"]
     if last:

@@ -5,9 +5,10 @@ The file is a tar archive with:
   state.json      song order, playlists and each song's artist/album (paths relative to the folder)
   session.json    each queue's order and where it stopped
   stats.json      listening stats
-  letras/...      the saved lyrics, by the song's path in the folder
-  capas/...       the downloaded album covers
-  musicas/...     the music files themselves (only with --with-songs)
+  lyrics/...      the saved lyrics, by the song's path in the folder
+  covers/...      the downloaded album covers
+  songs/...       the music files themselves (only with --with-songs)
+(backups of format 1 used the Portuguese names letras/, capas/ and musicas/; they still restore)
 
 Restoring merges with what's already there (nothing is overwritten): it goes into the default
 music folder, which has to be chosen first (sarau --music-dir FOLDER). The songs of the backup that are not in
@@ -27,13 +28,14 @@ import time
 from .config import EXTS, load_config, save_config, STATE_DIR
 from .covers import COVER_DIR
 from .i18n import _, _n, is_yes
-from .library import (Failed, find_songs, install_hint, other_instance, saved_music_dir, session_file, short_path,
-                      state_file)
+from .library import (Failed, find_songs, install_hint, migrate_session, other_instance, saved_music_dir,
+                      session_file, short_path, state_file)
 from .lyrics import lyrics_path
 from .stats import STATS_FILE, Stats
 from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
 
-FORMAT = 1
+FORMAT = 2
+OLD_PREFIX = {"songs": "musicas", "lyrics": "letras", "covers": "capas"}  # format 1
 
 
 def default_name(with_songs):
@@ -102,7 +104,7 @@ def make_backup(folder, output, with_songs, progress=lambda text: None):
                                ("stats.json", STATS_FILE)):
                 if os.path.isfile(path):
                     tar.add(path, name)
-            for base, prefix, kind in ((lyr_dir, "letras", "lyrics"), (COVER_DIR, "capas", "covers")):
+            for base, prefix, kind in ((lyr_dir, "lyrics", "lyrics"), (COVER_DIR, "covers", "covers")):
                 for root, _dirs, files in os.walk(base):
                     for f in sorted(files):
                         if f.endswith(".tmp"):
@@ -113,7 +115,7 @@ def make_backup(folder, output, with_songs, progress=lambda text: None):
             try:
                 for n, p in enumerate(songs, 1):
                     progress(_("Adding the songs: {n} of {total}", n=n, total=len(songs)))
-                    tar.add(p, "musicas/" + os.path.relpath(p, folder).replace(os.sep, "/"))
+                    tar.add(p, "songs/" + os.path.relpath(p, folder).replace(os.sep, "/"))
             finally:
                 if songs:
                     progress(None)
@@ -236,7 +238,7 @@ def merge_all(tar, members, load, folder, live):
         json.dump(merged, f, ensure_ascii=False, indent=1)
     os.replace(state_file(folder) + ".tmp", state_file(folder))
     old_sess = read_json(session_file(folder))
-    sess = merge_session(old_sess, load("session.json"))
+    sess = merge_session(old_sess, migrate_session(load("session.json")))
     new_queues = set(sess.get("queues", {})) != set(old_sess.get("queues", {}))
     if new_queues:
         with open(session_file(folder) + ".tmp", "w", encoding="utf-8") as f:
@@ -412,13 +414,14 @@ def restore(path, folder, progress=lambda text: None, live=None):
         os.makedirs(folder, exist_ok=True)
         lyr_dir = os.path.dirname(lyrics_path(folder, os.path.join(folder, "x")))
         got = {"songs": 0, "songs_had": 0, "lyrics": 0, "covers": 0}
-        total = sum(1 for n in members if n.startswith("musicas/"))
+        old = manifest["sarau_backup"] < 2
+        pre = lambda kind: OLD_PREFIX[kind] if old else kind
+        total = sum(1 for n in members if n.startswith(pre("songs") + "/"))
         n = 0
         try:
             for name, m in members.items():
-                for prefix, base, kind in (("musicas", folder, "songs"), ("letras", lyr_dir, "lyrics"),
-                                           ("capas", COVER_DIR, "covers")):
-                    rel = safe_member(name, prefix)
+                for base, kind in ((folder, "songs"), (lyr_dir, "lyrics"), (COVER_DIR, "covers")):
+                    rel = safe_member(name, pre(kind))
                     if rel is None:
                         continue
                     if kind == "songs":

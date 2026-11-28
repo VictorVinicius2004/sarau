@@ -79,7 +79,7 @@ def run_uninstall(opts):
     library = [os.path.join(data, f) for f in (os.listdir(data) if os.path.isdir(data) else [])
                if f.endswith((".json", ".pid", ".log", ".tmp"))]
     add(_("playlists, song order, the artist/album of each song and the listening stats"), library, opts.keep_playlists)
-    add(_("lyrics"), [os.path.join(data, "letras")], opts.keep_lyrics)
+    add(_("lyrics"), [os.path.join(data, "lyrics")], opts.keep_lyrics)
     add(_("album covers"), [COVER_DIR], opts.keep_covers)
     add(_("settings (language and music folder)"),
         [os.path.dirname(CONFIG_FILE)], opts.keep_settings)

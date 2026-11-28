@@ -64,7 +64,7 @@ from .backup import run_backup, run_restore
 def main():
     ap = argparse.ArgumentParser(prog="sarau", description=_("Plays the songs in a folder as a queue."))
     saved = saved_music_dir()
-    ap.add_argument("pasta", nargs="?", default=None, metavar=_("FOLDER"),
+    ap.add_argument("music_folder", nargs="?", default=None, metavar=_("FOLDER"),
                     help=_("use another music folder, only this time (the saved one is: {dir})",
                            dir=short_path(saved))
                     if saved else _("music folder (the first one you use is saved as the default)"))
@@ -74,11 +74,11 @@ def main():
     old = {"--aleatorio": "--shuffle", "--faixa": "--playlist", "--banda": "--artist"}
     sys.argv[1:] = [next((new + a[len(o):] for o, new in old.items() if a == o or a.startswith(o + "=")), a)
                     for a in sys.argv[1:]]
-    ap.add_argument("-a", "--shuffle", dest="aleatorio", action="store_true",
+    ap.add_argument("-a", "--shuffle", dest="shuffle", action="store_true",
                     help=_("start in shuffle mode"))
-    ap.add_argument("-f", "--playlist", dest="faixa", metavar=_("NAME"),
+    ap.add_argument("-f", "--playlist", dest="playlist", metavar=_("NAME"),
                     help=_("start playing a saved playlist"))
-    ap.add_argument("-b", "--artist", dest="banda", metavar=_("NAME"),
+    ap.add_argument("-b", "--artist", dest="artist", metavar=_("NAME"),
                     help=_("play only one artist's songs (part of the name is enough)"))
     ap.add_argument("-l", "--album", dest="album", metavar=_("NAME"),
                     help=_("play only one album's songs (part of the name is enough)"))
@@ -86,7 +86,7 @@ def main():
                     help=_("save the song list to a text file: all, or the name of a playlist, album or artist"))
     ap.add_argument("-o", "--output", metavar=_("FILE"),
                     help=_("file for --export (default: print on the screen)"))
-    ap.add_argument("--import", dest="importar", metavar=_("FILE"),
+    ap.add_argument("--import", dest="import_list", metavar=_("FILE"),
                     help=_("download the songs on a list (skips the ones already downloaded); creates/completes its playlists"))
     bk = ap.add_argument_group(_("backup"),
                                _("--backup saves in a single file everything sarau keeps about the music folder: "
@@ -146,9 +146,9 @@ def main():
     if opts.with_songs and opts.backup is None:
         sys.exit(_("--with-songs only works together with --backup."))
     if opts.restore is not None:
-        if opts.backup is not None or opts.export or opts.importar:
+        if opts.backup is not None or opts.export or opts.import_list:
             sys.exit(_("Use --restore alone (not with --backup, --export or --import)."))
-        if opts.pasta:
+        if opts.music_folder:
             sys.exit(_("--restore always goes into the default music folder; to use another one, "
                        "choose it first with: sarau --music-dir FOLDER"))
     if opts.restore is not None and not opts.music_dir:
@@ -165,8 +165,8 @@ def main():
         print(_("Default music folder: {dir}", dir=short_path(folder)))
         if opts.restore is not None:
             sys.exit(run_restore(opts.restore))
-    elif opts.pasta:
-        folder = os.path.abspath(os.path.expanduser(opts.pasta))
+    elif opts.music_folder:
+        folder = os.path.abspath(os.path.expanduser(opts.music_folder))
         if not saved and not os.path.isfile(folder) and not make_music_dir(folder):
             set_music_dir(folder)  # first time: the given folder becomes the default
     elif saved:
@@ -180,26 +180,26 @@ def main():
                    "Choose another one with: sarau --music-dir FOLDER",
                    dir=short_path(folder)))
     if opts.backup is not None:
-        if opts.export or opts.importar:
+        if opts.export or opts.import_list:
             sys.exit(_("Use --backup alone (not with --export or --import)."))
         sys.exit(run_backup(folder, opts.backup, opts.with_songs))
-    if opts.export and opts.importar:
+    if opts.export and opts.import_list:
         sys.exit(_("Use --export or --import, not both."))
     if opts.output and not opts.export:
         sys.exit(_("-o/--output only works together with --export."))
     if opts.export:
         run_export(folder, opts.export, opts.output)
         sys.exit(0)
-    if opts.importar:
-        run_import(folder, opts.importar)
+    if opts.import_list:
+        run_import(folder, opts.import_list)
     if not shutil.which("mpv"):
         sys.exit(_("Error: mpv (which plays the songs) is not installed. Install it with: {hint}",
                    hint=install_hint("mpv")))
     songs = find_songs(folder)
-    if sum(bool(x) for x in (opts.faixa, opts.banda, opts.album)) > 1:
+    if sum(bool(x) for x in (opts.playlist, opts.artist, opts.album)) > 1:
         sys.exit(_("Use only one of these options: --playlist, --artist or --album."))
-    if opts.faixa and opts.faixa not in load_state(folder, songs)[1]:
-        sys.exit(_("Playlist '{name}' not found.", name=opts.faixa))
+    if opts.playlist and opts.playlist not in load_state(folder, songs)[1]:
+        sys.exit(_("Playlist '{name}' not found.", name=opts.playlist))
     os.environ.setdefault("ESCDELAY", "25")
     import locale
     if "utf" not in (locale.setlocale(locale.LC_CTYPE) or "").lower().replace("-", ""):
@@ -212,8 +212,8 @@ def main():
                 pass
     # with -f/-b/-l it opens what was asked; without them, the last queue (or Playlists, the first time).
     # A queue that was played before comes back paused at the song and second where it stopped
-    pl = Player(folder, songs, opts.aleatorio, opts.faixa, opts.banda, opts.album,
-                idle=not (opts.faixa or opts.banda or opts.album))
+    pl = Player(folder, songs, opts.shuffle, opts.playlist, opts.artist, opts.album,
+                idle=not (opts.playlist or opts.artist or opts.album))
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
         with open(pid_file(folder), "w") as f:  # --import sees that sarau is open

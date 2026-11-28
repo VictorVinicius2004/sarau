@@ -23,7 +23,7 @@ from .musicbrainz import mb_search
 
 
 # --- album covers (Cover Art Archive, linked to MusicBrainz) ---
-COVER_DIR = os.path.join(STATE_DIR, "capas")
+COVER_DIR = os.path.join(STATE_DIR, "covers")
 
 
 def cover_path(artist, album):
@@ -50,7 +50,7 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
     path = cover_path(artist, album)
     if not upgrade and os.path.exists(path):
         return path
-    miss = path + ".sem-capa"
+    miss = path + ".no-cover"
     if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < 7 * 86400:
         return None  # already tried this week
     os.makedirs(COVER_DIR, exist_ok=True)
@@ -83,8 +83,9 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
 
 def graphics_supported():
     """Does the terminal show real images (kitty graphics protocol)?
-    SARAU_IMAGENS=1 forces it on and SARAU_IMAGENS=0 forces it off (TOCAR_IMAGENS, the old name, also works)."""
-    force = os.environ.get("SARAU_IMAGENS") or os.environ.get("TOCAR_IMAGENS")
+    SARAU_IMAGES=1 forces it on and SARAU_IMAGES=0 forces it off (the old names SARAU_IMAGENS and TOCAR_IMAGENS
+    also work)."""
+    force = os.environ.get("SARAU_IMAGES") or os.environ.get("SARAU_IMAGENS") or os.environ.get("TOCAR_IMAGENS")
     if force in ("0", "1"):
         return force == "1"
     if os.environ.get("TMUX") or os.environ.get("STY") or os.environ.get("TERM", "").startswith(("screen", "tmux")):

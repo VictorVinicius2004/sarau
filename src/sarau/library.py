@@ -136,8 +136,23 @@ def load_session(folder):
             data = json.load(f)
     except (OSError, ValueError):
         data = {}
+    return migrate_session(data)
+
+
+def migrate_session(data):
+    """Session saved by an older version: an artist's queue was "banda:NAME" with the view ["banda", key]."""
     if not isinstance(data, dict) or not isinstance(data.get("queues"), dict):
-        data = {"queues": {}}
+        return {"queues": {}}
+    queues = {}
+    for key, entry in data["queues"].items():
+        if key.startswith("banda:"):
+            key = "artist:" + key[len("banda:"):]
+        if isinstance(entry, dict) and isinstance(entry.get("view"), list) and entry["view"][:1] == ["banda"]:
+            entry = dict(entry, view=["artist"] + entry["view"][1:])
+        queues.setdefault(key, entry)
+    data["queues"] = queues
+    if isinstance(data.get("last"), str) and data["last"].startswith("banda:"):
+        data["last"] = "artist:" + data["last"][len("banda:"):]
     return data
 
 

@@ -33,7 +33,7 @@ def strip_old_header(lines):
 def lyrics_path(folder, song):
     h = hashlib.sha1(folder.encode()).hexdigest()[:16]
     rel = os.path.splitext(os.path.relpath(song, folder))[0]
-    return os.path.join(STATE_DIR, "letras", h, rel + ".txt")
+    return os.path.join(STATE_DIR, "lyrics", h, rel + ".txt")
 
 
 def read_lyrics(folder, song):

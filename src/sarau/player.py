@@ -27,7 +27,7 @@ from .stats import MAX_STEP, Stats
 SESSION_EVERY = 15.0  # seconds between saves of where each queue stopped
 
 
-REPEAT_MODES = ["desligado", "fila", "música"]  # internal (saved) values; the text on screen is REPEAT_LABELS
+REPEAT_MODES = ["off", "queue", "track"]  # internal (saved) values; the text on screen is REPEAT_LABELS
 REPEAT_LABELS = [_("off"), _("queue"), _("song")]
 ALL = _("All songs")
 
@@ -162,12 +162,12 @@ def probe_later(path):
 
 
 class Player:
-    def __init__(self, folder, songs, shuffle, faixa=None, banda=None, album=None, headless=False, idle=False):
+    def __init__(self, folder, songs, shuffle, playlist=None, artist=None, album=None, headless=False, idle=False):
         self.folder = folder
         self.songs = songs
         self.manual, self.lists, self.meta = load_state(folder, songs)
-        self.active = faixa if faixa in self.lists else None  # your active playlist (None = none)
-        self.view = None        # ("banda", key) or ("album", key) when playing an artist/album
+        self.active = playlist if playlist in self.lists else None  # your active playlist (None = none)
+        self.view = None        # ("artist", key) or ("album", key) when playing an artist/album
         self.view_cache = {}    # order of each artist/album in this session
         self.ident = None       # progress of the artist/album identification
         self.notices = []       # messages for the interface to show
@@ -177,16 +177,16 @@ class Player:
         self.lock = threading.RLock()
         if not headless:
             self.rename_all()  # songs already identified get the artist and album in the file name
-        if banda or album:
-            kind, text = ("banda", banda) if banda else ("album", album)
-            groups = self.bands() if kind == "banda" else self.albums()
+        if artist or album:
+            kind, text = ("artist", artist) if artist else ("album", album)
+            groups = self.bands() if kind == "artist" else self.albums()
             want = norm(text)
             hits = [g for g in groups if want in norm(g["name"])]
             # prefers an exact name, then one that starts with the text, then one that contains it
             hits.sort(key=lambda g: (norm(g["name"]) != want, not norm(g["name"]).startswith(want)))
             match = hits[0] if hits else None
             if not match:
-                sys.exit((_("Artist '{text}' not found", text=text) if banda else
+                sys.exit((_("Artist '{text}' not found", text=text) if artist else
                           _("Album '{text}' not found", text=text))
                          + _(" (have the songs been identified? open sarau once without options)."))
             self.view = (kind, match["key"])
@@ -312,11 +312,11 @@ class Player:
         with self.lock:
             if self.stopped:
                 return self.play_pos(self.pos)
-            if auto and REPEAT_MODES[self.repeat] == "música":
+            if auto and REPEAT_MODES[self.repeat] == "track":
                 return self.play_pos(self.pos)
             nxt = self.pos + 1
             if nxt >= len(self.order):
-                if REPEAT_MODES[self.repeat] == "desligado" and auto:
+                if REPEAT_MODES[self.repeat] == "off" and auto:
                     self.finished = True
                     return
                 if self.shuffle:  # new shuffled round
@@ -518,26 +518,28 @@ class Player:
             self.play_pos(0)
 
     def save_playlist(self, name, members):
-        """Creates or updates a playlist; keeps the order of the songs that were already in it."""
+        """Creates or updates a playlist; keeps the order of the songs that were already in it.
+        Doesn't start playing it: if it's the one playing, the queue just gains/loses those songs."""
         with self.lock:
             old = self.lists.get(name, [])
             kept = [i for i in old if i in members]
             new = sorted(members - set(kept))
             self.lists[name] = kept + new
             self.save()
-            if self.active != name:
-                return self.switch(name)
-            # edited the playlist that's playing: tries not to interrupt the current song
+            if self.active != name or self.view:
+                return
+            # edited the playlist that's playing: keeps the queue (and the current song), new songs at the end
             cur = self.current()
-            self.order = list(self.base())
-            if self.shuffle:
-                random.shuffle(self.order)
+            gone = set(old) - members
+            queued = set(self.order)
+            self.order = [i for i in self.order if i not in gone] + [i for i in new if i not in queued]
             if cur in self.order:
                 self.pos = self.order.index(cur)
                 self.cursor = min(self.cursor, len(self.order) - 1)
-            else:
+            else:  # the current song left the playlist
                 self.cursor = 0
-                self.play_pos(0)
+                if not self.stopped:
+                    self.play_pos(min(self.pos, len(self.order) - 1))
 
     def add_to_playlist(self, name, idx):
         with self.lock:
@@ -763,7 +765,7 @@ class Player:
             probe_later(new)  # the queue's 'Time' column reads the duration from the cache, by file name
             try:  # log so it can be undone
                 os.makedirs(STATE_DIR, exist_ok=True)
-                with open(os.path.join(STATE_DIR, "renomeacoes.log"), "a", encoding="utf-8") as f:
+                with open(os.path.join(STATE_DIR, "renames.log"), "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{old}\t{new}\n")
             except OSError:
                 pass
@@ -786,20 +788,20 @@ class Player:
             g = self.group(self.view)
             if not g:
                 return ALL
-            return _("Artist: {name}", name=g["name"]) if self.view[0] == "banda" else \
+            return _("Artist: {name}", name=g["name"]) if self.view[0] == "artist" else \
                 _("Album: {name} — {artist}", name=g["name"], artist=g["artist"])
         return _("Playlist: {name}", name=self.active) if self.active else ALL
 
     def song_key(self, idx, kind):
         a, b = norm(self.artist(idx)), norm(self.album(idx))
-        if kind == "banda":
+        if kind == "artist":
             return a or None
         return (a, b) if a and b else None
 
     def bands(self):
         groups = {}
         for i in self.manual:
-            k = self.song_key(i, "banda")
+            k = self.song_key(i, "artist")
             if k:
                 g = groups.setdefault(k, {"key": k, "name": self.artist(i), "count": 0})
                 g["count"] += 1
@@ -822,7 +824,7 @@ class Player:
 
     def group(self, view):
         kind, key = view
-        groups = self.bands() if kind == "banda" else self.albums()
+        groups = self.bands() if kind == "artist" else self.albums()
         return next((g for g in groups if g["key"] == key), None)
 
     def view_songs(self, view):
@@ -840,6 +842,18 @@ class Player:
             m = self.meta.get(i) or {}
             return (first[norm(m.get("album"))], norm(m.get("album")), m.get("track") or 999)
         return sorted(members, key=order)
+
+    def queue_if_in_view(self, idx):
+        """A song that now belongs to the artist/album playing (just downloaded and identified, or edited
+        with i) goes to the end of the queue."""
+        if not self.view or idx in self.deleted or idx in self.order:
+            return
+        if self.song_key(idx, self.view[0]) != self.view[1]:
+            return
+        self.order.append(idx)
+        cache = self.view_cache.get(self.view)
+        if cache is not None and idx not in cache:
+            cache.append(idx)
 
     def meta_changed(self):
         self.meta_ver += 1
@@ -859,6 +873,7 @@ class Player:
                               "track": old.get("track") if same_album else None, "src": "manual",
                               "title": title}
             self.meta_changed()
+            self.queue_if_in_view(idx)
             self.rename_file(idx)
 
     def add_song(self, path, hint=None):
@@ -918,6 +933,7 @@ class Player:
                     elif (self.meta.get(i) or {}).get("src") != "manual":  # doesn't overwrite manual edits
                         self.meta[i] = dict(info or {"src": "none"}, title=title)
                     self.meta_changed()
+                    self.queue_if_in_view(i)
                     self.rename_file(i)
                 if info and info.get("album"):
                     st["found"] += 1

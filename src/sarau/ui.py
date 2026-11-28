@@ -63,7 +63,7 @@ from . import commands
 
 # {key} is highlighted; the rest is the description
 HELP = {
-    "fila": [
+    "queue": [
         _("{space} pause   {n}/{p} next/previous   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} jump to 0%-90%   {+}/{-} volume"),
         _("{↑}/{↓} move   {Enter} play   {K}/{J} move song (saved)   {s} shuffle   {o} A-Z order   {r} repeat"),
         _("{m} mark/unmark song   {M} mark all visible   {a} add to playlist (the selected or the marked ones)"),
@@ -77,15 +77,15 @@ HELP = {
         _("{(}/{)} lyrics late/early: shifts 0.25 s per press (saved for the song)"),
         _("{v} turns the bars that follow the music on/off (in the top card)"),
     ],
-    "bandas": [
+    "artists": [
         _("{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)"),
         _("The list on the right shows the selected artist's songs   {Esc} or {f} back to the queue"),
     ],
-    "albuns": [
+    "albums": [
         _("{↑}/{↓} choose   {Enter} play the album (in disc order)"),
         _("The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue"),
     ],
-    "adicionar": [
+    "add": [
         _("{↑}/{↓} move   {Enter} add   {Esc} cancel"),
     ],
     "youtube": [
@@ -97,19 +97,19 @@ HELP = {
         _("Choose the album with {↑}/{↓} and {Enter}: its songs appear, with ✔ on the ones you already have"),
         _("{Enter} on the song list downloads all missing ones   {/} search another album   {Esc} back"),
     ],
-    "sincronizar": [
+    "sync": [
         _("{Enter} marks the start of the highlighted line   {Backspace} undo   {space} pause   {←}/{→} -/+5s   {Esc} cancel"),
         _("Tip: press Enter when the singer starts the line; at the end the lyrics are saved automatically"),
     ],
-    "busca": [
+    "search": [
         _("{↑}/{↓} choose result (preview on the right)   {Enter} save these lyrics   {/} search another text"),
         _("{Esc} cancel"),
     ],
-    "faixas": [
+    "playlists": [
         _("{↑}/{↓} move   {Enter} play   {N} new playlist   (on your playlists: {e} choose songs   {R} rename   {d} delete)"),
         _("Artists and albums are created automatically from the songs' information   {Esc} back to the queue"),
     ],
-    "editar": [
+    "edit": [
         _("{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel"),
         _("{o} sort by name (A-Z), artist or album (by artist and album, each album's songs stay in disc order)"),
     ],
@@ -123,10 +123,10 @@ HELP = {
 }
 
 
-TABS = [("fila", _("Queue")), ("faixas", _("Playlists")), ("bandas", _("Artists")),
-        ("albuns", _("Albums")), ("stats", _("Stats")), ("youtube", _("Download"))]
-TAB_OF = {"fila": "fila", "busca": "fila", "sincronizar": "fila", "adicionar": "fila", "faixas": "faixas",
-          "editar": "faixas", "bandas": "bandas", "albuns": "albuns", "youtube": "youtube", "album": "youtube",
+TABS = [("queue", _("Queue")), ("playlists", _("Playlists")), ("artists", _("Artists")),
+        ("albums", _("Albums")), ("stats", _("Stats")), ("youtube", _("Download"))]
+TAB_OF = {"queue": "queue", "search": "queue", "sync": "queue", "add": "queue", "playlists": "playlists",
+          "edit": "playlists", "artists": "artists", "albums": "albums", "youtube": "youtube", "album": "youtube",
           "stats": "stats"}
 MONTHS = [_("January"), _("February"), _("March"), _("April"), _("May"), _("June"), _("July"), _("August"),
           _("September"), _("October"), _("November"), _("December")]  # the first 3 letters are the abbreviation
@@ -146,25 +146,24 @@ def with_day(ym, day):
 ESORT = ["name", "artist", "album"]  # orders of the song list when choosing a playlist's songs (o key)
 ESORT_LABELS = {"name": _("by name"), "artist": _("by artist"), "album": _("by album")}
 
-SEEK_KEYS = {curses.KEY_LEFT, curses.KEY_RIGHT} | {ord(c) for c in "0123456789,.<>"}
 EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", " ▄▆", " ▆▄"]  # icon of the playing song
 
 # shortcut line in the footer (the rest is in the help, ? key)
 FOOTER = {
-    "fila": _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit"),
-    "faixas": _("{↑}/{↓} choose  {Enter} play  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help"),
-    "bandas": _("{↑}/{↓} choose  {Enter} play this artist  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
-    "albuns": _("{↑}/{↓} choose  {Enter} play this album  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "queue": _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit"),
+    "playlists": _("{↑}/{↓} choose  {Enter} play  {N} new playlist  {e} choose songs  {R} rename  {d} delete  {?} help"),
+    "artists": _("{↑}/{↓} choose  {Enter} play this artist  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
+    "albums": _("{↑}/{↓} choose  {Enter} play this album  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
     "youtube": _("{/} search  {A} download album  {↑}/{↓} choose  {Enter} download  {Tab} other tab  {Esc} queue  {?} help"),
     "album": _("{↑}/{↓} choose  {Enter} open album / download the missing ones  {/} another album  {Esc} back  {?} help"),
-    "busca": _("{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel"),
-    "sincronizar": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
-    "adicionar": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
-    "editar": _("{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel"),
+    "search": _("{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel"),
+    "sync": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
+    "add": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
+    "edit": _("{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel"),
     "stats": _("{p} period  {[}/{]} earlier/later  {↑}/{↓} scroll  {←}/{→} other list  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
 }
 LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by hand  {u}/{d} scroll  {b} search  {?} help")
-HELP_GERAL = [
+HELP_GENERAL = [
     _("{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit"),
     _("{s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)"),
     _("{:} commands without closing sarau: export, import, backup, restore, lang   ({:}help lists them)"),
@@ -193,7 +192,7 @@ def result_text(r):
 class UI:
     def __init__(self, scr, pl):
         self.scr, self.pl = scr, pl
-        self.mcur = {"faixas": 0, "bandas": 0, "albuns": 0}  # cursor of each menu tab
+        self.mcur = {"playlists": 0, "artists": 0, "albums": 0}  # cursor of each menu tab
         self.help_open = False
         self.filter, self.filter_typing = "", False  # queue filter (/)
         self.vis = []           # queue positions visible with the filter
@@ -201,14 +200,14 @@ class UI:
         self.covers, self.cover_queue, self.cover_busy = {}, collections.deque(), False
         self.art_cache = {}
         self.gfx = Image is not None and graphics_supported()  # cover as a real image
-        self.img_want, self.img_shown, self.img_seq, self.img_sent = [], None, {}, 0.0
+        self.img_want, self.img_shown, self.img_seq = [], None, {}
         self.cell_px = cell_pixels() if self.gfx else None
         self.spec = Spectrum() if np is not None and shutil.which("ffmpeg") else None
         self.show_viz = True    # bars that follow the music, in the card (v key)
         self.viz, self.viz_at, self.viz_on_screen = None, 0.0, False
-        self.mode = "youtube" if not pl.manual else "faixas" if pl.stopped else "fila"
-        self.scroll = {"fila": 0, "faixas": 0, "editar": 0, "adicionar": 0, "busca": 0, "youtube": 0,
-                       "sincronizar": 0, "album": 0}
+        self.mode = "youtube" if not pl.manual else "playlists" if pl.stopped else "queue"
+        self.scroll = {"queue": 0, "playlists": 0, "edit": 0, "add": 0, "search": 0, "youtube": 0,
+                       "sync": 0, "album": 0}
         # download album: search, results, cursor, open album (with its tracks) and album list cursor
         self.alq, self.alstate, self.alres, self.alcur, self.alpick, self.alback = "", "", [], 0, None, 0
         self.ecur = 0           # cursor in the editor
@@ -394,7 +393,7 @@ class UI:
 
     # ================= screen =================
     def body_mode(self):
-        return {"sincronizar": "fila", "bandas": "menu", "albuns": "menu", "faixas": "menu"}.get(self.mode, self.mode)
+        return {"sync": "queue", "artists": "menu", "albums": "menu", "playlists": "menu"}.get(self.mode, self.mode)
 
     def draw(self):
         scr, pl = self.scr, self.pl
@@ -418,11 +417,11 @@ class UI:
             card_h = self.draw_card(1, w, h)
             top, bottom = 1 + card_h, h - 2
             main_h = bottom - top
-            side = ((self.mode == "fila" and self.show_lyrics) or self.mode in ("busca", "sincronizar")
-                    or (self.mode in ("faixas", "bandas", "albuns", "youtube", "album") and w >= 90))
+            side = ((self.mode == "queue" and self.show_lyrics) or self.mode in ("search", "sync")
+                    or (self.mode in ("playlists", "artists", "albums", "youtube", "album") and w >= 90))
             rw = 0
             if side:
-                rw = max(34, min(w // 2, w - 44)) if self.mode in ("fila", "busca", "sincronizar") else max(34, w * 2 // 5)
+                rw = max(34, min(w // 2, w - 44)) if self.mode in ("queue", "search", "sync") else max(34, w * 2 // 5)
             lw = w - rw
             getattr(self, "body_" + self.body_mode())(top, 0, main_h, lw)
             if side:
@@ -434,16 +433,28 @@ class UI:
         elif self.report:
             self.draw_report(h, w)
             self.img_want = []
+        self.no_scroll(h)
         scr.refresh()
         self.sync_images()
 
+    def no_scroll(self, h):
+        """Keeps curses from scrolling the screen. When lines just move up or down (the lyrics advancing, a list
+        scrolling), curses scrolls that part of the terminal instead of redrawing it, and the terminal takes the
+        cover image along (it goes up and only gets back in place when it is placed again). idlok(False)
+        doesn't turn this off in ncurses; what does is making no line on screen equal to a new one: redrawwin
+        of a 1-column window blanks that column in curses' copy of the screen, so the lines never match
+        (and curses only rewrites that one cell on the lines that changed)."""
+        if not self.gfx:
+            return
+        if getattr(self, "edge", None) is None or self.edge.getmaxyx()[0] != h:
+            self.edge = self.scr.derwin(h, 1, 0, 0)
+        self.edge.redrawwin()
+
     def sync_images(self):
-        """Shows the covers requested in this draw. Resends them when something changed and, every so often,
-        even without changes: some terminals (Konsole) sometimes shift the image up, and
-        placing it again puts it back in place."""
+        """Shows the covers requested in this draw (only when something changed: no_scroll keeps them in place)."""
         if not self.gfx or (not self.img_want and not self.img_shown):
             return
-        if self.img_want == self.img_shown and time.monotonic() - self.img_sent < 2:
+        if self.img_want == self.img_shown:
             return
         out = [KITTY_CLEAR]
         for path, y, x, cols, rows in self.img_want:
@@ -457,7 +468,7 @@ class UI:
                 out.append(f"\0337\033[{y + 1};{x + 1}H" + self.img_seq[key])
         sys.stdout.write("".join(out))
         sys.stdout.flush()
-        self.img_shown, self.img_sent = self.img_want, time.monotonic()
+        self.img_shown = self.img_want
 
     def clear_images(self):
         """Clears the images (before quitting or opening another program) and forces a redraw afterwards."""
@@ -471,7 +482,7 @@ class UI:
         self.put(0, 0, " " * w, self.col(-1, P["tabbg"]))
         self.put(0, 1, " ♫ sarau ", self.col(P["tabfg"], P["acc"], bold=True))
         x = 12
-        active = TAB_OF.get(self.mode, "fila")
+        active = TAB_OF.get(self.mode, "queue")
         for key, label in TABS:
             t = f" {label} "
             attr = self.col(P["acc"], P["selbg"], bold=True) if key == active else self.col(P["dim"], P["tabbg"])
@@ -540,7 +551,7 @@ class UI:
         cy, cx = y + lines["chips"], x + 2
         chips = [("shuffle", "⇄ " + _("shuffle"), pl.shuffle),
                  ("repeat", "↻ " + _("repeat {mode}", mode=REPEAT_LABELS[pl.repeat]),
-                  REPEAT_MODES[pl.repeat] != "desligado")]
+                  REPEAT_MODES[pl.repeat] != "off")]
         for (name, text, on), key in zip(chips, ("s", "r")):
             self.put(cy, cx, text, self.col(P["acc"] if on else P["faint"], bold=on))
             self.hits.append((name, cy, cy, cx, cx + len(text) - 1))
@@ -593,7 +604,7 @@ class UI:
     def draw_art(self, y, x, cols, rows, path):
         """Cover as a real image, if the terminal supports it; otherwise with '▀' half blocks
         (each cell = 2 pixels: top and bottom)."""
-        if self.gfx and path and path != "pendente" and os.path.isfile(path):
+        if self.gfx and path and path != "pending" and os.path.isfile(path):
             for r in range(rows):
                 self.put(y + r, x, " " * cols, self.col(-1, self.P["artbg"]))
             self.img_want.append((path, y, x, cols, rows))
@@ -635,10 +646,10 @@ class UI:
                 if cover_small(path):  # old small cover: replace it with the larger one in the background
                     self.queue_cover((key, m["artist"], m["album"], m.get("rgid"), True))
                 return path
-            self.covers[key] = "pendente"
+            self.covers[key] = "pending"
             self.queue_cover((key, m["artist"], m["album"], m.get("rgid"), False))
             return None
-        return st if st not in (None, "pendente") else None
+        return st if st not in (None, "pending") else None
 
     def queue_cover(self, job):
         self.cover_queue.append(job)
@@ -694,13 +705,13 @@ class UI:
             self.put_help(h - 1, fx + len(self.filter) + 1, "   {Enter} confirma   {Esc} limpa   {↑}/{↓} escolhe")
             return
         text = FOOTER.get(self.mode, "")
-        if self.mode == "fila" and self.show_lyrics:
+        if self.mode == "queue" and self.show_lyrics:
             text = LYRICS_FOOTER
         self.put_help(h - 1, 1, text)
 
     def draw_help_overlay(self, h, w):
-        tab = TAB_OF.get(self.mode, "fila")
-        lines = HELP.get(self.mode, []) + [""] + HELP_GERAL
+        tab = TAB_OF.get(self.mode, "queue")
+        lines = HELP.get(self.mode, []) + [""] + HELP_GENERAL
         bw = min(w - 4, max(len(re.sub(r"[{}]", "", l)) for l in lines) + 6)
         bh = min(h - 2, len(lines) + 4)
         y, x = (h - bh) // 2, (w - bw) // 2
@@ -753,7 +764,7 @@ class UI:
         segs.append((mark, P["acc"], False))
         return segs
 
-    def body_fila(self, y, x, h, w):
+    def body_queue(self, y, x, h, w):
         pl, P = self.pl, self.P
         vis = self.visible()
         if pl.cursor not in vis and vis:
@@ -781,7 +792,7 @@ class UI:
             self.center(y + 3, x + 1, w - 2, _("no song matches the filter"),
                         self.col(P["dim"]))
         cur = vis.index(pl.cursor) if pl.cursor in vis else 0
-        self.draw_rows(y + 2, x + 2, h - 3, iw, rows, cur, "fila")
+        self.draw_rows(y + 2, x + 2, h - 3, iw, rows, cur, "queue")
 
     def visible(self):
         pl = self.pl
@@ -795,17 +806,17 @@ class UI:
     def menu_items(self, mode=None):
         pl = self.pl
         mode = mode or self.mode
-        if mode == "bandas":
-            return [("banda", g["key"]) for g in pl.bands()]
-        if mode == "albuns":
+        if mode == "artists":
+            return [("artist", g["key"]) for g in pl.bands()]
+        if mode == "albums":
             return [("album", g["key"]) for g in pl.albums()]
-        return [("todas", None)] + [("faixa", n) for n in sorted(pl.lists, key=str.lower)]
+        return [("all", None)] + [("playlist", n) for n in sorted(pl.lists, key=str.lower)]
 
     def current_item(self):
         pl = self.pl
         if pl.view:
             return pl.view
-        return ("faixa", pl.active) if pl.active else ("todas", None)
+        return ("playlist", pl.active) if pl.active else ("all", None)
 
     def total_time(self, songs):
         """Total duration of the songs: '42min', '2h 05min' (… while the durations load)."""
@@ -824,9 +835,9 @@ class UI:
     def item_songs(self, item):
         pl = self.pl
         kind, key = item
-        if kind == "todas":
+        if kind == "all":
             return pl.library()
-        if kind == "faixa":
+        if kind == "playlist":
             return pl.lists.get(key, [])
         return pl.view_songs(item)
 
@@ -834,8 +845,8 @@ class UI:
         pl, P = self.pl, self.P
         mode = self.mode
         items = self.menu_items(mode)
-        title = {"faixas": _("My playlists"), "bandas": _("Artists"),
-                 "albuns": _("Albums")}[mode]
+        title = {"playlists": _("My playlists"), "artists": _("Artists"),
+                 "albums": _("Albums")}[mode]
         self.box(y, x, h, w, title, right=f"{len(items)}")
         if not items:
             msg = (_("identifying artists and albums…") if pl.ident else
@@ -854,11 +865,11 @@ class UI:
             songs = self.item_songs(item)
             count = _n("{n} song", "{n} songs", len(songs)) + \
                 f" · {self.total_time(songs)}"
-            if kind == "todas":
+            if kind == "all":
                 main, info = ALL, count
-            elif kind == "faixa":
+            elif kind == "playlist":
                 main, info = key, count
-            elif kind == "banda":
+            elif kind == "artist":
                 n_alb = len({a for a in albums if a[0] == key})
                 main, info = bands[key]["name"], count + " · " + _n("{n} album", "{n} albums", n_alb)
             else:
@@ -869,7 +880,7 @@ class UI:
             rows.append([lead, (self.fit(main, mw) + "  ", P["green"] if active else P["white"], True),
                          (info, P["dim"], False)])
         self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.mcur[mode], mode)
-        if mode == "faixas" and len(items) == 1:
+        if mode == "playlists" and len(items) == 1:
             self.center(y + 4, x + 1, w - 2, _("press N to create your first playlist"),
                         self.col(P["dim"]))
 
@@ -906,7 +917,7 @@ class UI:
         P, a = self.P, self.alpick
         if a:
             tracks = a.get("tracks") or []
-            have = sum(1 for t in tracks if self.album_status(a, t) == "tem")
+            have = sum(1 for t in tracks if self.album_status(a, t) == "have")
             self.box(y, x, h, w, f"{a['credit']} · {a['album']}" + (f" ({a['year']})" if a.get("year") else ""),
                      right=_("{have} of {n} already downloaded", have=have, n=len(tracks))
                      if tracks else "")
@@ -920,9 +931,9 @@ class UI:
         if a:
             for t in a["tracks"]:
                 st = self.album_status(a, t)
-                mark = {"tem": ("✔ " + _("have it"), P["green"]),
-                        "fila": ("⇩ " + _("queued"), P["acc"]),
-                        "baixando": ("⇩ " + _("downloading"), P["acc"])}.get(st, ("", P["dim"]))
+                mark = {"have": ("✔ " + _("have it"), P["green"]),
+                        "queued": ("⇩ " + _("queued"), P["acc"]),
+                        "downloading": ("⇩ " + _("downloading"), P["acc"])}.get(st, ("", P["dim"]))
                 rows.append([(f" {t['pos']:>2}. ", P["faint"], False),
                              (self.fit(t["title"], max(10, iw - 24)) + "  ", P["dim"] if st else P["white"], not st),
                              (fmt(t["dur"]).rjust(5) + "  " if t["dur"] else "       ", P["faint"], False),
@@ -935,7 +946,7 @@ class UI:
                              (info, P["dim"], False)])
         self.draw_rows(y + 1, x + 2, h - 2, iw, rows, self.alcur, "album")
 
-    def body_busca(self, y, x, h, w):
+    def body_search(self, y, x, h, w):
         pl, P = self.pl, self.P
         self.box(y, x, h, w, _("Lyrics for “{song}”", song=pl.name(self.bsong)))
         if self.bstate:
@@ -949,9 +960,9 @@ class UI:
                          (fmt(res.get("duration")).rjust(5) + "  ", P["faint"], False),
                          ("♫ " + _("synced") if synced else "♪ " + _("text only"),
                           P["acc"] if synced else P["dim"], False)])
-        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.bcur, "busca")
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.bcur, "search")
 
-    def body_adicionar(self, y, x, h, w):
+    def body_add(self, y, x, h, w):
         pl, P = self.pl, self.P
         songs = self.asongs
         what = f"“{pl.name(songs[0])}”" if len(songs) == 1 else \
@@ -971,9 +982,9 @@ class UI:
                 rows.append([("   " + self.fit(name, w - 50) + "  ", P["dim"] if full else P["white"], not full),
                              (_n("{n} song", "{n} songs", len(pl.lists[name])) + note,
                               P["faint"], False)])
-        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.acur, "adicionar")
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.acur, "add")
 
-    def body_editar(self, y, x, h, w):
+    def body_edit(self, y, x, h, w):
         pl, P = self.pl, self.P
         self.box(y, x, h, w, _("Songs in the playlist “{name}”", name=self.ename),
                  right=ESORT_LABELS[self.esort] + " · " + _n("{n} marked", "{n} marked", len(self.esel)))
@@ -981,7 +992,7 @@ class UI:
         for i in pl.library(self.esort):
             on = i in self.esel
             rows.append(self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on))
-        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "editar")
+        self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "edit")
 
     def st_prefix(self):
         """Period chosen in the stats: "" (all time), "2025" (year), "2025-03" (month) or "2025-03-14" (day)."""
@@ -1126,11 +1137,11 @@ class UI:
     # ---------- right panel ----------
     def draw_side(self, y, x, h, w):
         mode = self.mode
-        if mode == "fila":
+        if mode == "queue":
             self.draw_lyrics(y, x, h, w)
-        elif mode == "busca":
+        elif mode == "search":
             self.draw_preview(y, x, h, w)
-        elif mode == "sincronizar":
+        elif mode == "sync":
             self.draw_sync(y, x, h, w)
         elif mode in ("youtube", "album"):
             self.draw_downloads(y, x, h, w)
@@ -1264,13 +1275,13 @@ class UI:
 
     # ---------- mouse ----------
     def select(self, key, i):
-        if key == "fila":
+        if key == "queue":
             if 0 <= i < len(self.vis):
                 self.pl.cursor = self.vis[i]
-        elif key in ("faixas", "bandas", "albuns"):
+        elif key in ("playlists", "artists", "albums"):
             self.mcur[key] = i
         else:
-            setattr(self, {"youtube": "ycur", "busca": "bcur", "adicionar": "acur", "editar": "ecur", "album": "alcur"}[key], i)
+            setattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "album": "alcur"}[key], i)
 
     def on_mouse(self, mx, my, bs):
         pl = self.pl
@@ -1294,7 +1305,7 @@ class UI:
                 elif i < n and (click or double):
                     self.select(key, i)
                     if double and key == self.mode:  # double click = Enter (in the editor, mark)
-                        getattr(self, "key_" + self.mode)(ord(" ") if key == "editar" else 10)
+                        getattr(self, "key_" + self.mode)(ord(" ") if key == "edit" else 10)
             elif kind == "stats_period":
                 if not (click or double):
                     continue
@@ -1305,7 +1316,7 @@ class UI:
                 self.st_scroll = max(0, self.st_scroll + (-3 if up else 3))
             elif not (click or double):
                 continue
-            elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sincronizar", "editar"):
+            elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sync", "edit"):
                 self.mode = hit[5]
             elif kind == "seek" and pl.duration:
                 pct = 100 * (mx - x0) / max(1, x1 - x0)
@@ -1319,11 +1330,11 @@ class UI:
             return
 
     def cursor_index(self, key):
-        if key == "fila":
+        if key == "queue":
             return self.vis.index(self.pl.cursor) if self.pl.cursor in self.vis else 0
-        if key in ("faixas", "bandas", "albuns"):
+        if key in ("playlists", "artists", "albums"):
             return self.mcur[key]
-        return getattr(self, {"youtube": "ycur", "busca": "bcur", "adicionar": "acur", "editar": "ecur", "album": "alcur"}[key])
+        return getattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "album": "alcur"}[key])
 
     # ---------- queue filter ----------
     def filter_key(self, ch, k):
@@ -1370,9 +1381,9 @@ class UI:
         mode = self.mode
         items = self.menu_items(mode)
         if k in (27, ord("f")):
-            self.mode = "fila"
+            self.mode = "queue"
             return
-        if k == ord("N") and mode == "faixas":
+        if k == ord("N") and mode == "playlists":
             self.new_playlist()
             return
         if not items:
@@ -1395,36 +1406,36 @@ class UI:
         elif k in (10, 13, curses.KEY_ENTER) and not self.item_songs(items[c]):
             self.say(_("No songs here yet — download some on the Download tab (y)."))
         elif k in (10, 13, curses.KEY_ENTER):
-            if kind in ("banda", "album"):
+            if kind in ("artist", "album"):
                 pl.switch(None, (kind, sel))
             else:
                 pl.switch(sel)
             self.filter = ""
-            self.mode = "fila"
+            self.mode = "queue"
             self.say(_("Playing: {what}.", what=pl.label()))
         elif k in (ord("e"), ord("R"), ord("d")):
-            if kind == "todas":
+            if kind == "all":
                 self.say(_("'{all}' can't be edited — create a playlist with N.",
                            all=ALL))
-            elif kind in ("banda", "album"):
+            elif kind in ("artist", "album"):
                 self.say(_("Artists and albums are automatic — to change them, edit the song in the queue with i."))
             elif k == ord("e"):
                 self.ename, self.esel, self.ecur = sel, set(pl.lists[sel]), 0
-                self.mode = "editar"
+                self.mode = "edit"
             elif k == ord("R"):
                 new = self.ask_name(_("New name (Esc cancels): "), sel, current=sel)
                 if new and new != sel:
                     pl.rename_playlist(sel, new)
-                    self.mcur["faixas"] = self.menu_items("faixas").index(("faixa", new))
+                    self.mcur["playlists"] = self.menu_items("playlists").index(("playlist", new))
                     self.say(_("Playlist renamed to '{name}'.", name=new))
             else:
                 self.delete_playlist_ask(sel)
 
-    key_faixas = key_bandas = key_albuns = key_menu
+    key_playlists = key_artists = key_albums = key_menu
 
     def key_stats(self, k):
         if k in (27, ord("f")):
-            self.mode = "fila"
+            self.mode = "queue"
         elif k in (curses.KEY_UP, ord("k")):
             self.st_scroll = max(0, self.st_scroll - 1)
         elif k in (curses.KEY_DOWN, ord("j")):
@@ -1447,7 +1458,7 @@ class UI:
     def open_menu_for_current(self):
         """f: opens the tab of the playlist/artist/album that's playing, with it already selected."""
         cur = self.current_item()
-        mode = {"banda": "bandas", "album": "albuns"}.get(cur[0], "faixas")
+        mode = {"artist": "artists", "album": "albums"}.get(cur[0], "playlists")
         items = self.menu_items(mode)
         self.mcur[mode] = items.index(cur) if cur in items else 0
         self.mode = mode
@@ -1500,10 +1511,10 @@ class UI:
                 order = [t for t, _ in TABS]
                 self.mode = order[(order.index(self.mode) + (1 if k == 9 else -1)) % len(order)]
                 continue
-            if k == ord("y") and self.mode in [t for t, _ in TABS] and self.mode != "fila":
+            if k == ord("y") and self.mode in [t for t, _ in TABS] and self.mode != "queue":
                 self.youtube()  # searching YouTube works on any tab
                 continue
-            if self.mode in ("faixas", "bandas", "albuns", "youtube", "album", "stats") and \
+            if self.mode in ("playlists", "artists", "albums", "youtube", "album", "stats") and \
                     k in (ord("s"), ord("r"), ord("+"), ord("="), ord("-")):
                 # shuffle, repeat and volume work on any tab (the keys show up in the top card)
                 if k == ord("s"):
@@ -1513,7 +1524,7 @@ class UI:
                 else:
                     self.pl.mpv.cmd("add", "volume", -5 if k == ord("-") else 5)
                 continue
-            if k in (ord("q"), ord("Q")) and self.mode not in ("editar", "sincronizar"):
+            if k in (ord("q"), ord("Q")) and self.mode not in ("edit", "sync"):
                 if self.task:
                     ans = self.prompt(_("“{task}” is still running and will stop halfway. Quit anyway? (y/n): ",
                                         task=self.task["label"]))
@@ -1524,13 +1535,11 @@ class UI:
                     if not is_yes(ans):
                         continue
                 break
-            if k in SEEK_KEYS:
-                self.img_shown = None  # jumped in the song: put the cover back right away (it may have moved out of place)
             getattr(self, "key_" + self.mode)(k)
 
     def tick(self):
         """Redraw interval: faster with lyrics on screen, so they follow the music."""
-        lyrics = (self.mode == "fila" and self.show_lyrics) or self.mode == "sincronizar"
+        lyrics = (self.mode == "queue" and self.show_lyrics) or self.mode == "sync"
         if self.viz_on_screen:
             return 40  # animated bars
         return 80 if lyrics else 250
@@ -1629,10 +1638,10 @@ class UI:
         self.load_lyrics(pl.current(), force=True)
 
     def start_search(self, song, query=None):
-        """Single search in the background; results show up in 'busca' mode."""
+        """Single search in the background; results show up in 'search' mode."""
         self.bsong, self.bres, self.bcur = song, [], 0
         self.bstate = _("Searching online…")
-        self.mode = "busca"
+        self.mode = "search"
 
         def work():
             try:
@@ -1641,7 +1650,7 @@ class UI:
                 res, err = [], _("Search error (no internet?): {err}", err=e)
             else:
                 err = "" if res else _("No lyrics found. Press / to search another text.")
-            if self.bsong == song and self.mode == "busca":
+            if self.bsong == song and self.mode == "search":
                 self.bres, self.bcur, self.bstate = res, 0, err
         threading.Thread(target=work, daemon=True).start()
 
@@ -1720,17 +1729,17 @@ class UI:
         self.sync = {"song": idx, "lines": lines, "times": []}
         pl.mpv.cmd("seek", 0, "absolute")
         pl.mpv.cmd("set_property", "pause", False)
-        self.mode = "sincronizar"
+        self.mode = "sync"
         self.say(_("The song went back to the start. Press Enter when each line begins."))
 
-    def key_sincronizar(self, k):
+    def key_sync(self, k):
         sy, pl = self.sync, self.pl
         if pl.current() != sy["song"]:
-            self.mode = "fila"
+            self.mode = "queue"
             self.say(_("The song changed — syncing cancelled."))
             return
         if k == 27:
-            self.mode = "fila"
+            self.mode = "queue"
             self.say(_("Syncing cancelled (the lyrics stayed as they were)."))
         elif k in (10, 13, curses.KEY_ENTER):
             t = pl.time
@@ -1743,7 +1752,7 @@ class UI:
                 write_lyrics(pl.folder, pl.songs[sy["song"]], text)
                 self.lyr_song = None
                 self.show_lyrics = True
-                self.mode = "fila"
+                self.mode = "queue"
                 self.say(_("Lyrics for '{song}' synced and saved — now they follow the music.",
                            song=pl.name(sy["song"])))
         elif k in (curses.KEY_BACKSPACE, 127, 8):
@@ -1758,10 +1767,10 @@ class UI:
         elif k == curses.KEY_LEFT:
             pl.mpv.cmd("seek", -5)
 
-    def key_busca(self, k):
+    def key_search(self, k):
         pl = self.pl
         if k == 27:
-            self.mode = "fila"
+            self.mode = "queue"
         elif k in (curses.KEY_UP, ord("k")):
             self.bcur = max(0, self.bcur - 1)
         elif k in (curses.KEY_DOWN, ord("j")):
@@ -1778,7 +1787,7 @@ class UI:
             had = self.has_lyrics(self.bsong)
             write_lyrics(pl.folder, pl.songs[self.bsong], result_text(res))
             self.lyr_song = None
-            self.mode = "fila"
+            self.mode = "queue"
             self.say((_("Lyrics for '{song}' replaced ({artist}). Press l to see them.",
                         song=pl.name(self.bsong), artist=res.get("artistName")) if had else
                       _("Lyrics for '{song}' saved ({artist}). Press l to see them.",
@@ -1857,7 +1866,7 @@ class UI:
 
     def key_youtube(self, k):
         if k in (27, ord("f")):
-            self.mode = "fila"
+            self.mode = "queue"
         elif k == ord("y") or (k == ord("/") and not self.yquery):
             self.youtube()
         elif k == ord("A"):
@@ -1918,13 +1927,13 @@ class UI:
         threading.Thread(target=work, daemon=True).start()
 
     def album_status(self, a, t):
-        """'tem' (already in the library), 'fila' (queued), 'baixando' (downloading) or None (missing)."""
+        """'have' (already in the library), 'queued', 'downloading' or None (missing)."""
         key = (norm(a["artist"]), norm(t["title"]))
         if key in self.album_owned():
-            return "tem"
+            return "have"
         if (self.dl["cur"] or {}).get("akey") == key:
-            return "baixando"
-        return "fila" if any(d.get("akey") == key for d in self.dl["queue"]) else None
+            return "downloading"
+        return "queued" if any(d.get("akey") == key for d in self.dl["queue"]) else None
 
     def album_owned(self):
         """(artist, song) of everything in the library, so it isn't downloaded again."""
@@ -1942,7 +1951,7 @@ class UI:
     def album_download(self):
         a = self.alpick
         todo = [t for t in a["tracks"] if self.album_status(a, t) is None]
-        have = sum(1 for t in a["tracks"] if self.album_status(a, t) == "tem")
+        have = sum(1 for t in a["tracks"] if self.album_status(a, t) == "have")
         if not todo:
             self.say(_("Nothing to download: all songs on this album are already downloaded or queued."))
             return
@@ -2144,7 +2153,7 @@ class UI:
         name = self.ask_name(_("Name of the new playlist (Esc cancels): "))
         if name:
             self.ename, self.esel, self.ecur = name, set(), 0
-            self.mode = "editar"
+            self.mode = "edit"
             self.say(_("Mark the songs with space and press Enter to save."))
 
     # --- keys ---
@@ -2179,7 +2188,7 @@ class UI:
                     errors.append(msg)
         if name in pl.lists:  # without its songs it may already be gone (an empty playlist is deleted automatically)
             pl.delete_playlist(name)
-        self.mcur["faixas"] = 0
+        self.mcur["playlists"] = 0
         if not del_songs:
             return self.say(_("Playlist '{name}' deleted (the songs stay in the folder).", name=name))
         done = len(songs) - len(errors)
@@ -2232,7 +2241,7 @@ class UI:
             msg += _n(" {n} could not be deleted: {err}", " {n} could not be deleted: {err}", len(errors), err=errors[0])
         self.say(msg)
 
-    def key_fila(self, k):
+    def key_queue(self, k):
         pl = self.pl
         n = len(pl.order)
         if not n and k not in (ord("y"), ord("f"), ord("N"), ord("s"), ord("r"), ord("v"), ord("/"), ord("+"), ord("="),
@@ -2302,7 +2311,7 @@ class UI:
             # the marked ones (in queue order) or, if none, the selected one
             self.asongs = [s for s in pl.order if s in self.marked] or [pl.order[pl.cursor]]
             self.acur = 0
-            self.mode = "adicionar"
+            self.mode = "add"
         elif k == ord("m"):
             s = pl.order[pl.cursor]
             self.marked ^= {s}
@@ -2376,11 +2385,11 @@ class UI:
         elif k == ord("N"):
             self.new_playlist()
 
-    def key_adicionar(self, k):
+    def key_add(self, k):
         pl = self.pl
         items = self.add_items()
         if k == 27:
-            self.mode = "fila"
+            self.mode = "queue"
         elif k in (curses.KEY_UP, ord("k")):
             self.acur = max(0, self.acur - 1)
         elif k in (curses.KEY_DOWN, ord("j")):
@@ -2403,14 +2412,14 @@ class UI:
                          + (_n(" ({n} was already in it).", " ({n} were already in it).", skipped) if skipped else "."))
             if added or skipped:
                 self.marked.clear()
-            self.mode = "fila"
+            self.mode = "queue"
 
-    def key_editar(self, k):
+    def key_edit(self, k):
         pl = self.pl
         items = pl.library(self.esort)
         n = len(items)
         if k == 27:
-            self.mode = "faixas"
+            self.mode = "playlists"
             self.say(_("Editing cancelled."))
         elif k in (curses.KEY_UP, ord("k")):
             self.ecur = max(0, self.ecur - 1)
@@ -2437,6 +2446,7 @@ class UI:
                 self.say(_("Mark at least one song (space)."))
                 return
             pl.save_playlist(self.ename, set(self.esel))
-            self.mode = "fila"
-            self.say(_n("Playlist '{name}' saved with {n} song — playing now.", "Playlist '{name}' saved with {n} songs — playing now.",
+            self.mode = "playlists"
+            self.mcur["playlists"] = self.menu_items("playlists").index(("playlist", self.ename))
+            self.say(_n("Playlist '{name}' saved with {n} song — Enter plays it.", "Playlist '{name}' saved with {n} songs — Enter plays it.",
                         len(self.esel), name=self.ename))

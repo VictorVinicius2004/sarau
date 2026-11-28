@@ -20,7 +20,7 @@ MPRIS_PATH = "/org/mpris/MediaPlayer2"
 MPRIS_ROOT = "org.mpris.MediaPlayer2"
 MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
-LOOP_OF = {"desligado": "None", "fila": "Playlist", "música": "Track"}
+LOOP_OF = {"off": "None", "queue": "Playlist", "track": "Track"}
 
 
 def start_mpris(pl):

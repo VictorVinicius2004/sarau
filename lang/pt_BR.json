@@ -265,9 +265,9 @@
   "Faixa '{name}' apagada, e as {n} músicas dela foram para a lixeira"
  ],
  "Playlist '{name}' not found.": "Faixa '{name}' não encontrada.",
- "Playlist '{name}' saved with {n} song — playing now.": [
-  "Faixa '{name}' salva com {n} música — tocando agora.",
-  "Faixa '{name}' salva com {n} músicas — tocando agora."
+ "Playlist '{name}' saved with {n} song — Enter plays it.": [
+  "Faixa '{name}' salva com {n} música — Enter toca ela.",
+  "Faixa '{name}' salva com {n} músicas — Enter toca ela."
  ],
  "Playlist created: “{name}” ({n} song).": [
   "Faixa criada: “{name}” ({n} música).",
