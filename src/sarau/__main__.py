@@ -5,6 +5,7 @@ Usage: sarau [FOLDER] [-a] [-f NAME | -b ARTIST | -l ALBUM] [--lang CODE]
        sarau [FOLDER] --import FILE
        sarau [FOLDER] --backup [FILE] [--with-songs]   (everything saved, in one file)
        sarau --restore FILE                            (into the default music folder)
+       (inside sarau, : runs export, import, backup and restore without closing it; :help lists them)
        -a   start in shuffle mode (also --shuffle)
        -f   start playing a saved playlist (also --playlist)
        -b   play only one artist, e.g.: sarau -b "system of"  (also --artist)

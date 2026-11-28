@@ -12,6 +12,7 @@ The file is a tar archive with:
 Restoring merges with what's already there (nothing is overwritten): it goes into the default
 music folder, which has to be chosen first (sarau --music-dir FOLDER)."""
 
+import contextlib
 import io
 import json
 import os
@@ -22,7 +23,7 @@ import time
 from .config import EXTS, load_config, save_config, STATE_DIR
 from .covers import COVER_DIR
 from .i18n import _, _n
-from .library import find_songs, other_instance, saved_music_dir, session_file, short_path, state_file
+from .library import Failed, find_songs, other_instance, saved_music_dir, session_file, short_path, state_file
 from .lyrics import lyrics_path
 from .stats import STATS_FILE, Stats
 
@@ -59,12 +60,29 @@ def add_json(tar, name, data):
     add_bytes(tar, name, json.dumps(data, ensure_ascii=False, indent=1).encode())
 
 
+def tty_progress(text):
+    """Progress on the terminal's line (for the command line); None clears it."""
+    if sys.stderr.isatty():
+        sys.stderr.write("\r\033[K" + (text or ""))
+        sys.stderr.flush()
+
+
 def run_backup(folder, output, with_songs):
+    if other_instance(folder):
+        print(_("Note: sarau is open on this folder; the backup has what it saved up to now "
+                "(inside sarau, :backup has everything)."), file=sys.stderr)
+    try:
+        lines = make_backup(folder, output, with_songs, tty_progress)
+    except Failed as e:
+        sys.exit(str(e))
+    print("\n".join(lines))
+
+
+def make_backup(folder, output, with_songs, progress=lambda text: None):
+    """Creates the backup. Returns the lines saying what is in it."""
     output = os.path.abspath(os.path.expanduser(output or default_name(with_songs)))
     if os.path.isdir(output):
         output = os.path.join(output, default_name(with_songs))
-    if other_instance(folder):
-        print(_("Note: sarau is open on this folder; the backup has what it saved up to now."), file=sys.stderr)
     songs = find_songs(folder) if with_songs else []
     lyr_dir = os.path.dirname(lyrics_path(folder, os.path.join(folder, "x")))
     count = {"lyrics": 0, "covers": 0}
@@ -86,31 +104,31 @@ def run_backup(folder, output, with_songs):
                         p = os.path.join(root, f)
                         tar.add(p, prefix + "/" + os.path.relpath(p, base).replace(os.sep, "/"))
                         count[kind] += 1
-            tty = sys.stderr.isatty()
-            for n, p in enumerate(songs, 1):
-                if tty:
-                    sys.stderr.write("\r\033[K" + _("Adding the songs: {n} of {total}", n=n, total=len(songs)))
-                    sys.stderr.flush()
-                tar.add(p, "musicas/" + os.path.relpath(p, folder).replace(os.sep, "/"))
-            if songs and tty:
-                sys.stderr.write("\r\033[K")
+            try:
+                for n, p in enumerate(songs, 1):
+                    progress(_("Adding the songs: {n} of {total}", n=n, total=len(songs)))
+                    tar.add(p, "musicas/" + os.path.relpath(p, folder).replace(os.sep, "/"))
+            finally:
+                if songs:
+                    progress(None)
         os.replace(tmp, output)
     except (OSError, tarfile.TarError) as e:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        sys.exit(_("Could not create the backup: {err}", err=getattr(e, "strerror", None) or e))
+        raise Failed(_("Could not create the backup: {err}", err=getattr(e, "strerror", None) or e))
     state = read_json(state_file(folder))
     parts = [_n("{n} playlist", "{n} playlists", len(state.get("playlists", {}))),
              _n("{n} lyrics file", "{n} lyrics files", count["lyrics"]),
              _n("{n} cover", "{n} covers", count["covers"])]
     if with_songs:
         parts.insert(0, _n("{n} song", "{n} songs", len(songs)))
-    print(_("Backup saved to {file} ({size}): {what}, the listening stats and where each queue stopped.",
-            file=short_path(output), size=human(os.path.getsize(output)), what=", ".join(parts)))
+    lines = [_("Backup saved to {file} ({size}): {what}, the listening stats and where each queue stopped.",
+               file=short_path(output), size=human(os.path.getsize(output)), what=", ".join(parts))]
     if not with_songs:
-        print(_("The music files are not in it (add --with-songs to take them along)."))
+        lines.append(_("The music files are not in it (add --with-songs to take them along)."))
+    return lines
 
 
 # --- restoring ---
@@ -182,19 +200,69 @@ def merge_stats(mine, theirs):
     mine.save()
 
 
+def merge_all(tar, members, load, folder, live):
+    """Merges the backup's playlists, queues and stats with the ones here.
+    Returns (backup's state, playlists changed, new queues?, new stats?)."""
+    theirs = load("state.json")
+    if live:  # what the open sarau has in memory goes to disk first, to be merged too
+        live.save()
+        live.save_session()
+    os.makedirs(STATE_DIR, exist_ok=True)
+    old_lists = read_json(state_file(folder)).get("playlists", {})
+    merged = merge_state(read_json(state_file(folder)), theirs, folder)
+    new_lists = sum(1 for k, v in merged["playlists"].items() if old_lists.get(k) != v)
+    with open(state_file(folder) + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=1)
+    os.replace(state_file(folder) + ".tmp", state_file(folder))
+    old_sess = read_json(session_file(folder))
+    sess = merge_session(old_sess, load("session.json"))
+    new_queues = set(sess.get("queues", {})) != set(old_sess.get("queues", {}))
+    if new_queues:
+        with open(session_file(folder) + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(sess, f, ensure_ascii=False, indent=1)
+        os.replace(session_file(folder) + ".tmp", session_file(folder))
+    new_stats = False
+    if "stats.json" in members:
+        tmp = os.path.join(STATE_DIR, "stats-backup.json.tmp")
+        with open(tmp, "wb") as f:
+            f.write(tar.extractfile(members["stats.json"]).read())
+        try:
+            mine = live.stats if live else Stats()
+            before = json.dumps(mine.tracks, sort_keys=True)
+            merge_stats(mine, Stats(tmp))
+            new_stats = json.dumps(mine.tracks, sort_keys=True) != before
+        finally:
+            os.remove(tmp)
+    if live:
+        live.reload()
+    return theirs, new_lists, new_queues, new_stats
+
+
 def run_restore(path):
     folder = saved_music_dir()
     if not folder:
         sys.exit(_("Choose the default music folder before restoring: sarau --music-dir FOLDER"))
     if other_instance(folder):
-        sys.exit(_("sarau is open on this folder. Close it before restoring (otherwise it would overwrite what's restored)."))
+        sys.exit(_("sarau is open on this folder. Restore inside it, with :restore FILE "
+                   "(or close it before restoring here)."))
+    try:
+        lines = restore(path, folder, tty_progress)
+    except Failed as e:
+        sys.exit(str(e))
+    print("\n".join(lines))
+
+
+def restore(path, folder, progress=lambda text: None, live=None):
+    """Restores the backup into folder. Returns the lines saying what was restored.
+    live is the Player of the sarau that is open on folder: what it has in memory is saved first and the
+    restored playlists, stats and queues go straight into it (otherwise it would overwrite them when saving)."""
     path = os.path.expanduser(path)
     try:
         tar = tarfile.open(path, "r:*")
     except OSError as e:
-        sys.exit(_("Could not read {file}: {err}", file=path, err=e.strerror or e))
+        raise Failed(_("Could not read {file}: {err}", file=path, err=e.strerror or e))
     except tarfile.TarError:
-        sys.exit(_("{file} is not a sarau backup (made with sarau --backup).", file=path))
+        raise Failed(_("{file} is not a sarau backup (made with sarau --backup).", file=path))
     with tar:
         members = {m.name: m for m in tar.getmembers() if m.isfile()}
 
@@ -208,13 +276,12 @@ def run_restore(path):
                 return {}
         manifest = load("manifest.json")
         if not manifest.get("sarau_backup"):
-            sys.exit(_("{file} is not a sarau backup (made with sarau --backup).", file=path))
+            raise Failed(_("{file} is not a sarau backup (made with sarau --backup).", file=path))
         if manifest["sarau_backup"] > FORMAT:
-            sys.exit(_("This backup was made by a newer sarau. Update sarau to restore it."))
+            raise Failed(_("This backup was made by a newer sarau. Update sarau to restore it."))
         os.makedirs(folder, exist_ok=True)
         lyr_dir = os.path.dirname(lyrics_path(folder, os.path.join(folder, "x")))
         got = {"songs": 0, "songs_had": 0, "lyrics": 0, "covers": 0}
-        tty = sys.stderr.isatty()
         total = sum(1 for n in members if n.startswith("musicas/"))
         n = 0
         try:
@@ -228,46 +295,19 @@ def run_restore(path):
                         if os.path.splitext(rel)[1].lower() not in EXTS:
                             break
                         n += 1
-                        if tty:
-                            sys.stderr.write("\r\033[K" + _("Restoring the songs: {n} of {total}", n=n, total=total))
-                            sys.stderr.flush()
+                        progress(_("Restoring the songs: {n} of {total}", n=n, total=total))
                     if write_new(tar, m, os.path.join(base, rel)):
                         got[kind] += 1
                     elif kind == "songs":
                         got["songs_had"] += 1
                     break
         except (OSError, tarfile.TarError) as e:
-            sys.exit(_("Could not restore: {err}", err=getattr(e, "strerror", None) or e))
+            raise Failed(_("Could not restore: {err}", err=getattr(e, "strerror", None) or e))
         finally:
-            if total and tty:
-                sys.stderr.write("\r\033[K")
-        theirs = load("state.json")
-        os.makedirs(STATE_DIR, exist_ok=True)
-        old_lists = read_json(state_file(folder)).get("playlists", {})
-        merged = merge_state(read_json(state_file(folder)), theirs, folder)
-        new_lists = sum(1 for k, v in merged["playlists"].items() if old_lists.get(k) != v)
-        with open(state_file(folder) + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(merged, f, ensure_ascii=False, indent=1)
-        os.replace(state_file(folder) + ".tmp", state_file(folder))
-        old_sess = read_json(session_file(folder))
-        sess = merge_session(old_sess, load("session.json"))
-        new_queues = set(sess.get("queues", {})) != set(old_sess.get("queues", {}))
-        if new_queues:
-            with open(session_file(folder) + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(sess, f, ensure_ascii=False, indent=1)
-            os.replace(session_file(folder) + ".tmp", session_file(folder))
-        new_stats = False
-        if "stats.json" in members:
-            tmp = os.path.join(STATE_DIR, "stats-backup.json.tmp")
-            with open(tmp, "wb") as f:
-                f.write(tar.extractfile(members["stats.json"]).read())
-            try:
-                mine = Stats()
-                before = json.dumps(mine.tracks, sort_keys=True)
-                merge_stats(mine, Stats(tmp))
-                new_stats = json.dumps(mine.tracks, sort_keys=True) != before
-            finally:
-                os.remove(tmp)
+            if total:
+                progress(None)
+        with live.lock if live else contextlib.nullcontext():
+            theirs, new_lists, new_queues, new_stats = merge_all(tar, members, load, folder, live)
     cfg = load_config()
     if manifest.get("lang") and not cfg.get("lang"):
         cfg["lang"] = manifest["lang"]
@@ -284,18 +324,17 @@ def run_restore(path):
         (got["covers"], _n("{n} cover", "{n} covers", got["covers"])),
         (new_stats, _("the listening stats")),
         (new_queues, _("where each queue stopped"))) if k]
-    if parts:
-        print(_("Restored into {dir}: {what}.", dir=short_path(folder), what=", ".join(parts)))
-    else:
-        print(_("Nothing new to restore: everything in the backup is already in {dir}.", dir=short_path(folder)))
+    lines = [_("Restored into {dir}: {what}.", dir=short_path(folder), what=", ".join(parts)) if parts else
+             _("Nothing new to restore: everything in the backup is already in {dir}.", dir=short_path(folder))]
     if got["songs_had"]:
-        print(_n("{n} song was already in the folder and was kept as it was.",
-                 "{n} songs were already in the folder and were kept as they were.", got["songs_had"]))
+        lines.append(_n("{n} song was already in the folder and was kept as it was.",
+                        "{n} songs were already in the folder and were kept as they were.", got["songs_had"]))
     if missing:
-        print(_n("{n} song from the backup is not in the folder (the backup has no music files: copy them into "
-                 "the folder with the same names, or make the backup with --with-songs).",
-                 "{n} songs from the backup are not in the folder (the backup has no music files: copy them into "
-                 "the folder with the same names, or make the backup with --with-songs).", missing)
-              if not total else
-              _n("{n} song from the backup is not in the folder.", "{n} songs from the backup are not in the folder.",
-                 missing))
+        lines.append(_n("{n} song from the backup is not in the folder (the backup has no music files: copy them into "
+                        "the folder with the same names, or make the backup with --with-songs).",
+                        "{n} songs from the backup are not in the folder (the backup has no music files: copy them into "
+                        "the folder with the same names, or make the backup with --with-songs).", missing)
+                        if not total else
+                        _n("{n} song from the backup is not in the folder.", "{n} songs from the backup are not in the folder.",
+                           missing))
+    return lines

@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from .i18n import _, _n
-from .library import find_songs, install_hint, other_instance
+from .library import Failed, find_songs, install_hint, other_instance
 from .meta import norm, song_meta
 from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
 from .player import ALL, fmt, Player
@@ -38,8 +38,8 @@ def export_songs(pl, target):
     albums = [g for g in pl.albums() if t in (norm(g["name"]), norm(g["artist"] + g["name"]))]
     if len(albums) > 1:
         names = "\n  ".join(f"{g['artist']} - {g['name']}" for g in albums)
-        sys.exit(_("There is more than one album with that name. Say which one, with the artist first:\n  {names}",
-                   names=names))
+        raise Failed(_("There is more than one album with that name. Say which one, with the artist first:\n  {names}",
+                       names=names))
     if albums:
         g = albums[0]
         return _("album {artist} - {name}", artist=g["artist"], name=g["name"]), None, \
@@ -51,7 +51,7 @@ def export_songs(pl, target):
             target=target)
     if pl.lists:
         msg += "\n" + _("Your playlists: ") + ", ".join(sorted(pl.lists, key=str.lower))
-    sys.exit(msg)
+    raise Failed(msg)
 
 
 def song_line(pl, i, dur):
@@ -60,12 +60,11 @@ def song_line(pl, i, dur):
     return " - ".join(parts) + (f" [{fmt(dur)}]" if dur else "")
 
 
-def run_export(folder, target, output):
-    songs = find_songs(folder)
-    pl = Player(folder, songs, False, headless=True)
+def export_text(pl, target):
+    """(text of the list, what was exported, number of songs) for --export and :export."""
     title, faixa, members = export_songs(pl, target)
     if not members:
-        sys.exit(_("There are no songs to export."))
+        raise Failed(_("There are no songs to export."))
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(8) as ex:  # duration of each song (helps --import find the right one)
         durs = list(ex.map(lambda i: song_meta(pl.songs[i])[3], members))
@@ -75,15 +74,31 @@ def run_export(folder, target, output):
     if faixa:
         lines.append(f"# playlist: {faixa}")
     lines += [song_line(pl, i, d) for i, d in zip(members, durs)]
-    text = "\n".join(lines) + "\n"
-    if output in (None, "-"):
-        sys.stdout.write(text)
-        return
-    with open(os.path.expanduser(output), "w", encoding="utf-8") as f:
-        f.write(text)
-    print(_n("{n} song exported ({what}) to {file}", "{n} songs exported ({what}) to {file}", len(members), what=title,
-             file=output),
-          file=sys.stderr)
+    return "\n".join(lines) + "\n", title, len(members)
+
+
+def write_export(pl, target, output):
+    """Saves the list to the file output. Returns the message saying what was saved."""
+    text, title, n = export_text(pl, target)
+    try:
+        with open(os.path.expanduser(output), "w", encoding="utf-8") as f:
+            f.write(text)
+    except OSError as e:
+        raise Failed(_("Could not write {file}: {err}", file=output, err=e.strerror or e))
+    return _n("{n} song exported ({what}) to {file}", "{n} songs exported ({what}) to {file}", n, what=title,
+              file=output)
+
+
+def run_export(folder, target, output):
+    songs = find_songs(folder)
+    pl = Player(folder, songs, False, headless=True)
+    try:
+        if output in (None, "-"):
+            sys.stdout.write(export_text(pl, target)[0])
+            return
+        print(write_export(pl, target, output), file=sys.stderr)
+    except Failed as e:
+        sys.exit(str(e))
 
 
 def parse_list(path):
@@ -92,7 +107,7 @@ def parse_list(path):
         with open(os.path.expanduser(path), encoding="utf-8-sig") as f:
             raw = f.read().splitlines()
     except OSError as e:
-        sys.exit(_("Could not read {file}: {err}", file=path, err=e.strerror or e))
+        raise Failed(_("Could not read {file}: {err}", file=path, err=e.strerror or e))
     sections, cur = [], (None, [])
     for n, line in enumerate(raw, 1):
         line = line.strip()
@@ -119,26 +134,55 @@ def parse_list(path):
     return sections
 
 
-def run_import(folder, path):
+def read_list(path):
+    """parse_list, but a list with no songs is an error."""
     sections = parse_list(path)
-    total = sum(len(e) for _, e in sections)
-    if not total:
-        sys.exit(_("No songs in {file} (one per line: Artist - Album - Song).",
-                   file=path))
-    pid = other_instance(folder)
-    if pid:
-        sys.exit(_("sarau is open on this folder. Close it before importing (otherwise it would overwrite the imported playlists)."))
-    if not shutil.which("yt-dlp"):
-        sys.exit(_("Error: yt-dlp is not installed (it is what downloads the songs). Install it with: {hint}",
-                   hint=install_hint("yt-dlp")))
-    os.makedirs(folder, exist_ok=True)
-    pl = Player(folder, find_songs(folder), False, headless=True)
+    if not sum(len(e) for _, e in sections):
+        raise Failed(_("No songs in {file} (one per line: Artist - Album - Song).", file=path))
+    return sections
+
+
+def owned_songs(pl):
+    """{(artist, song): index} of the songs already in the folder ((None, song) also finds them by name alone)."""
     owned = {}
     for i in pl.manual:
         m = pl.meta.get(i) or {}
         artist = m.get("artist") or (pl.file_stem(i).split(" - ") + [""])[0]
         owned.setdefault((norm(artist), norm(pl.name(i))), i)
         owned.setdefault((None, norm(pl.name(i))), i)
+    return owned
+
+
+def entry_key(e):
+    return (norm(e["artist"]) if e["artist"] else None, norm(e["title"]))
+
+
+def entry_item(e):
+    """Download of a line of the list (searched on YouTube by artist and name)."""
+    key = entry_key(e)
+    return {"id": f"lista:{key[0]}:{key[1]}", "url": None, "name": e["title"], "mbtitle": e["title"],
+            "search": " ".join(p for p in (e["artist"], e["title"]) if p), "dur": e["dur"],
+            "title": None, "channel": None,
+            "hint": ({"artist": e["artist"]} if e["artist"] else {})
+            | ({"album": e["album"], "album_fixo": True} if e["album"] else {})}
+
+
+def run_import(folder, path):
+    try:
+        sections = read_list(path)
+    except Failed as e:
+        sys.exit(str(e))
+    total = sum(len(e) for _, e in sections)
+    pid = other_instance(folder)
+    if pid:
+        sys.exit(_("sarau is open on this folder. Import inside it, with :import FILE "
+                   "(or close it before importing here)."))
+    if not shutil.which("yt-dlp"):
+        sys.exit(_("Error: yt-dlp is not installed (it is what downloads the songs). Install it with: {hint}",
+                   hint=install_hint("yt-dlp")))
+    os.makedirs(folder, exist_ok=True)
+    pl = Player(folder, find_songs(folder), False, headless=True)
+    owned = owned_songs(pl)
     tty = sys.stderr.isatty()
 
     def status(text, end=False):
@@ -158,18 +202,14 @@ def run_import(folder, path):
                           else _(" (new)")), end=True)
             for e in entries:
                 n += 1
-                key = (norm(e["artist"]) if e["artist"] else None, norm(e["title"]))
+                key = entry_key(e)
                 label = " - ".join(p for p in (e["artist"], e["title"]) if p)
                 idx = owned.get(key)
                 if idx is not None:
                     have += 1
                     status(f"[{n}/{total}] ✔ {label} — " + _("already downloaded"), end=True)
                 else:
-                    item = {"id": f"lista:{n}", "url": None, "name": e["title"], "mbtitle": e["title"],
-                            "search": " ".join(p for p in (e["artist"], e["title"]) if p), "dur": e["dur"],
-                            "title": None, "channel": None,
-                            "hint": ({"artist": e["artist"]} if e["artist"] else {})
-                            | ({"album": e["album"], "album_fixo": True} if e["album"] else {})}
+                    item = entry_item(e)
                     tmp = tempfile.mkdtemp(prefix="sarau-dl-")
                     try:
                         dest, hint = yt_download(item, folder, tmp,

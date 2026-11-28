@@ -16,6 +16,11 @@ from .config import EXTS, load_config, save_config, STATE_DIR, UTF8
 from .i18n import _
 
 
+class Failed(Exception):
+    """A command (export, import, backup, restore) could not be done; the text says why.
+    On the command line it ends sarau with the message; inside sarau it shows up at the bottom."""
+
+
 def install_hint(*pkgs):
     """Command that installs the packages on this distribution (for the error messages)."""
     names = {"dnf": {"ffmpeg": "ffmpeg-free"}}  # package name in each package manager, when it's different

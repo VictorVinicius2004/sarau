@@ -32,6 +32,8 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
 - **Export and import song lists** as text, to take your songs and playlists to another computer.
 - **Backup of everything** in a single file (playlists, stats, lyrics, covers, where each queue stopped and,
   if you want, the songs themselves), to restore on another computer.
+- **Commands without closing sarau:** press `:` and type `export`, `import`, `backup`, `restore` or `lang`, the
+  same as on the command line (see [Commands inside sarau](#commands-inside-sarau)).
 - Filtering, selecting many songs at once, deleting to the trash, mouse support.
 - **Interface in English or Portuguese**, and other languages can be added (see [Languages](#languages)).
 
@@ -134,6 +136,7 @@ Inside the program, press **`?`** to see every shortcut of the current tab. The 
 | `l`, `b`, `t` | shows the lyrics, searches for lyrics, syncs them by hand |
 | `y` | searches YouTube for a song |
 | `A` (on the Download tab) | downloads a whole album |
+| `:` | types a command: export, import, backup, restore… (see below) |
 | `q` | quits |
 
 ### Export and import
@@ -153,7 +156,7 @@ Nirvana - Lithium
 ```
 
 The lines after `# playlist: Name` go to that playlist. Other lines starting with `#` are ignored.
-Close sarau before importing.
+With sarau open, import inside it with `:import FILE` (see [Commands inside sarau](#commands-inside-sarau)).
 
 ### Backup
 
@@ -170,7 +173,28 @@ stopped, the lyrics and the covers. With `--with-songs`, it also has the music f
 Nothing that's already there is overwritten: songs and lyrics that already exist stay as they are, playlists with
 the same name get the missing songs, and the stats are merged (restoring the same backup twice doesn't count
 anything twice). A backup without the songs only finds them if they're in the folder with the same names.
-Close sarau before restoring.
+With sarau open, restore inside it with `:restore FILE`.
+
+### Commands inside sarau
+
+You don't need to close sarau to export, import, back up or restore. Press `:` on any tab and type the command,
+as you would on the command line:
+
+```
+:export all -o songs.txt          every song (or a playlist, an album or an artist)
+:export My playlist -o list.txt   quotes are optional
+:import songs.txt                 the missing songs join the Download queue, the playlists fill in as they arrive
+:backup ~/backup.tar --with-songs
+:restore ~/backup.tar             into the open music folder
+:lang pt                          the language for the next time sarau opens
+:help                             lists the commands
+```
+
+`Tab` completes the command and the file names, and `Esc` cancels. Relative paths start at the folder you opened
+sarau from. Backup and restore run in the background, so the music keeps playing, and the result shows up in a
+window when they finish. Inside sarau, `:backup` also has what was only in memory (where the queue is now and the
+latest stats), and `:restore` goes straight into the open sarau: the restored playlists and songs show up right
+away. Without `-o`, `:export` saves to `NAME.txt`.
 
 ## Languages
 

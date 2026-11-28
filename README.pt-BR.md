@@ -40,6 +40,8 @@ A escolha fica salva. Para voltar ao inglês, use `sarau --lang en`.
 - **Exportar e importar listas** em texto, para levar suas músicas e faixas para outro computador.
 - **Backup de tudo** num único arquivo (faixas, estatísticas, letras, capas, onde cada fila parou e, se você
   quiser, as próprias músicas), para restaurar em outro computador.
+- **Comandos sem fechar o sarau:** aperte `:` e digite `export`, `import`, `backup`, `restore` ou `lang`, igual à
+  linha de comando (veja [Comandos dentro do sarau](#comandos-dentro-do-sarau)).
 - Filtro, seleção de várias músicas, exclusão para a lixeira e suporte a mouse.
 
 ## Instalação
@@ -139,6 +141,7 @@ Dentro do programa, aperte **`?`** para ver todos os atalhos da aba atual. Os pr
 | `l`, `b`, `t` | mostra a letra, busca a letra, sincroniza à mão |
 | `y` | busca uma música no YouTube |
 | `A` (na aba Baixar) | baixa um álbum inteiro |
+| `:` | digita um comando: export, import, backup, restore… (veja abaixo) |
 | `q` | sai |
 
 ### Exportar e importar
@@ -158,7 +161,8 @@ Nirvana - Lithium
 ```
 
 As linhas que vêm depois de `# playlist: Nome` vão para essa faixa (arquivos antigos, com `# faixa:`, também
-valem). As outras linhas que começam com `#` são ignoradas. Feche o `sarau` antes de importar.
+valem). As outras linhas que começam com `#` são ignoradas. Com o sarau aberto, importe dentro dele com
+`:import ARQUIVO` (veja [Comandos dentro do sarau](#comandos-dentro-do-sarau)).
 
 ### Backup
 
@@ -175,7 +179,28 @@ O `--restore` precisa de uma pasta de músicas padrão. Num computador novo, esc
 `sarau --music-dir PASTA`. Nada do que já existe é sobrescrito: músicas e letras que já estão lá ficam como estão,
 faixas com o mesmo nome ganham as músicas que faltam e as estatísticas são somadas sem repetir (restaurar o mesmo
 backup duas vezes não conta nada em dobro). Um backup sem as músicas só as encontra se elas estiverem na pasta
-com os mesmos nomes. Feche o `sarau` antes de restaurar.
+com os mesmos nomes. Com o sarau aberto, restaure dentro dele com `:restore ARQUIVO`.
+
+### Comandos dentro do sarau
+
+Não precisa fechar o sarau para exportar, importar, fazer backup ou restaurar. Aperte `:` em qualquer aba e digite
+o comando, como na linha de comando:
+
+```
+:export all -o musicas.txt          todas as músicas (ou uma faixa, um álbum ou uma banda)
+:export Minha faixa -o faixa.txt    as aspas são opcionais
+:import musicas.txt                 as que faltam entram na fila de downloads e as faixas se completam conforme chegam
+:backup ~/backup.tar --with-songs
+:restore ~/backup.tar               na pasta de músicas aberta
+:lang pt                            o idioma da próxima vez que o sarau abrir
+:help                               lista os comandos
+```
+
+`Tab` completa o comando e os nomes de arquivo, e `Esc` cancela. Caminhos relativos partem da pasta de onde você
+abriu o sarau. Backup e restauração rodam em segundo plano, então a música continua tocando, e o resultado aparece
+numa janela quando terminam. Dentro do sarau, o `:backup` também leva o que só estava na memória (onde a fila está
+agora e as estatísticas mais recentes), e o `:restore` vai direto para o sarau aberto: as faixas e músicas
+restauradas aparecem na hora. Sem `-o`, o `:export` salva em `NOME.txt`.
 
 ## Idiomas
 

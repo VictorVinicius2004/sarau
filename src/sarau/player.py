@@ -18,7 +18,7 @@ except ImportError:
 
 from .config import STATE_DIR
 from .i18n import _, _n
-from .library import load_session, load_state, move_to_trash, safe_filename, save_session, save_state
+from .library import find_songs, load_session, load_state, move_to_trash, safe_filename, save_session, save_state
 from .meta import _meta_cache, norm, song_meta
 from .lyrics import lyrics_path
 from .musicbrainz import identify
@@ -549,6 +549,47 @@ class Player:
                 self.order.append(idx)
             self.save()
             return True
+
+    def insert_in_playlist(self, name, idx, after=(), before=()):
+        """Puts the song in the playlist (created if needed) right after the last of after that is in it
+        (or before the first of before), so it keeps the order of an imported list. Returns False if it was already there."""
+        with self.lock:
+            lst = self.lists.setdefault(name, [])
+            if idx in lst:
+                return False
+            at = next((lst.index(i) + 1 for i in reversed(after) if i in lst), None)
+            if at is None:
+                at = next((lst.index(i) for i in before if i in lst), len(lst))
+            lst.insert(at, idx)
+            if self.active == name:
+                self.order.append(idx)
+            self.save()
+            return True
+
+    def reload(self):
+        """Reads the folder and the saved state again (a backup was restored while sarau is open).
+        The songs already loaded keep their numbers; the new ones go at the end."""
+        with self.lock:
+            known = set(self.songs)
+            new = [p for p in find_songs(self.folder) if p not in known]
+            self.songs.extend(new)
+            manual, lists, meta = load_state(self.folder, self.songs)
+            gone = self.deleted | {i for i, p in enumerate(self.songs) if not os.path.exists(p)}
+            self.manual = [i for i in manual if i not in gone]
+            self.lists = {k: v for k, v in ((k, [i for i in v if i not in gone]) for k, v in lists.items()) if v}
+            self.meta = {i: m for i, m in meta.items() if i not in gone}
+            self.session = load_session(self.folder)
+            if self.active is not None and self.active not in self.lists:
+                self.lists[self.active] = [i for i in self.order if i not in gone]
+            if self.view is None:  # playing all songs or a playlist: its new songs go into the queue
+                queued = set(self.order)
+                self.order += [i for i in self.base() if i not in queued]
+            self.meta_changed()
+        for p in new:
+            probe_later(p)
+        todo = [i for i in self.manual if i not in self.meta]
+        if todo:
+            self.start_identify(todo)
 
     def remove_from_active(self, qpos):
         """Removes the song at queue position qpos from the active playlist. Returns a message."""

@@ -58,6 +58,7 @@ from .youtube import (
 from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
 from .player import ALL, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum
 from .stats import fmt_hours
+from . import commands
 
 
 # {key} is highlighted; the rest is the description
@@ -166,6 +167,7 @@ LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by 
 HELP_GERAL = [
     _("{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit"),
     _("{s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)"),
+    _("{:} commands without closing sarau: export, import, backup, restore, lang   ({:}help lists them)"),
     _("Mouse: click selects · double click plays · wheel scrolls the list · click on the progress bar seeks"),
     _("       click ⇄ / ↻ toggles shuffle / changes repeat · click ▶ pauses"),
 ]
@@ -239,9 +241,24 @@ class UI:
         # yt-dlp failed: ask whether to update. "ask" asks; "updating" updating;
         # "no" the user declined or it didn't help; "done" already updated in this session.
         self.yt_fix, self.yt_fix_state = None, "ask"
+        self.task = None        # command running in the background (: commands): {"label", "progress"}
+        self.report = None      # (title, lines) of a finished command, shown until a key is pressed
 
     def say(self, text):
         self.msg, self.msg_t = text, time.time()
+
+    def show_report(self, title, lines):
+        """Shows the result of a command in a window (any key closes it); a single line that fits goes to the bottom."""
+        if len(lines) == 1 and len(lines[0]) < self.scr.getmaxyx()[1] - 40:
+            self.say(lines[0])
+        else:
+            self.report = (title, lines)
+
+    def command(self):
+        """: — a command line inside sarau (export, import, backup, restore…; see commands.py)."""
+        text = self.prompt(":", complete=commands.complete)
+        if text:
+            commands.run(self, text)
 
     # ================= appearance =================
     def setup_colors(self):
@@ -400,6 +417,9 @@ class UI:
         if self.help_open:
             self.draw_help_overlay(h, w)
             self.img_want = []  # the image would be on top of the help
+        elif self.report:
+            self.draw_report(h, w)
+            self.img_want = []
         scr.refresh()
         self.sync_images()
 
@@ -639,6 +659,8 @@ class UI:
         if pl.ident:
             busy.append("⟳ " + _("artist/album {done}/{total}",
                                  done=pl.ident["done"], total=pl.ident["total"]))
+        if self.task:
+            busy.append("⟳ " + self.task["label"] + (" — " + self.task["progress"] if self.task["progress"] else "…"))
         if self.dl["cur"]:
             more = len(self.dl["queue"])
             busy.append(f"⇩ {self.dl['cur']['name']} {self.dl['pct']}" + (f" (+{more})" if more else ""))
@@ -674,6 +696,22 @@ class UI:
                  right=_("any key closes"))
         for n, line in enumerate(lines[:bh - 4]):
             self.put_help(y + 2 + n, x + 3, line, maxw=bw - 6, bg=self.P["tabbg"])
+
+    def draw_report(self, h, w):
+        """Result of a : command (what was imported, restored…)."""
+        title, text = self.report
+        bw = min(w - 4, max(60, max(len(l) for l in text) + 6))
+        lines = []
+        for l in text:
+            ind = len(l) - len(l.lstrip(" "))
+            lines += textwrap.wrap(l, bw - 6, subsequent_indent=" " * (ind + 2)) or [""]
+        bh = min(h - 2, len(lines) + 4)
+        y, x = (h - bh) // 2, (w - bw) // 2
+        for r in range(bh):
+            self.put(y + r, x, " " * bw, self.col(-1, self.P["tabbg"]))
+        self.box(y, x, bh, bw, title, right=_("any key closes"))
+        for n, line in enumerate(lines[:bh - 4]):
+            self.put(y + 2 + n, x + 3, line, self.col(self.P["text"], self.P["tabbg"]), maxw=bw - 6)
 
     # ---------- body of each mode ----------
     def song_cols(self, w):
@@ -1222,8 +1260,8 @@ class UI:
 
     def on_mouse(self, mx, my, bs):
         pl = self.pl
-        if self.help_open:
-            self.help_open = False
+        if self.help_open or self.report:
+            self.help_open, self.report = False, None
             return
         up = bs & curses.BUTTON4_PRESSED
         down = bs & getattr(curses, "BUTTON5_PRESSED", 0)
@@ -1416,8 +1454,8 @@ class UI:
             except curses.error:
                 continue  # no key in 250 ms: just redraw
             k = ord(ch) if isinstance(ch, str) else ch
-            if self.help_open:
-                self.help_open = False
+            if self.help_open or self.report:
+                self.help_open, self.report = False, None
                 if k != curses.KEY_MOUSE:
                     continue
             if k == curses.KEY_MOUSE:
@@ -1438,6 +1476,9 @@ class UI:
             if k == ord("?"):
                 self.help_open = True
                 continue
+            if k == ord(":") and self.mode in [t for t, _ in TABS]:
+                self.command()
+                continue
             if k in (9, curses.KEY_BTAB) and self.mode in [t for t, _ in TABS]:
                 order = [t for t, _ in TABS]
                 self.mode = order[(order.index(self.mode) + (1 if k == 9 else -1)) % len(order)]
@@ -1456,7 +1497,12 @@ class UI:
                     self.pl.mpv.cmd("add", "volume", -5 if k == ord("-") else 5)
                 continue
             if k in (ord("q"), ord("Q")) and self.mode not in ("editar", "sincronizar"):
-                if self.dl["running"]:
+                if self.task:
+                    ans = self.prompt(_("“{task}” is still running and will stop halfway. Quit anyway? (y/n): ",
+                                        task=self.task["label"]))
+                    if not is_yes(ans):
+                        continue
+                elif self.dl["running"]:
                     ans = self.prompt(_("Downloads are in progress and will be lost. Quit anyway? (y/n): "))
                     if not is_yes(ans):
                         continue
@@ -1936,6 +1982,7 @@ class UI:
         cmd = ytdlp_update_cmd()
         if cmd is None:
             self.yt_fix, self.yt_fix_state = None, "no"
+            self.give_up(fix)
             self.say(_("yt-dlp failed ({err}). It seems to come from the system: update it with the package manager "
                        "({hint}) or install the newest version with install.sh.",
                        err=fix["err"], hint=install_hint("yt-dlp")))
@@ -1950,6 +1997,7 @@ class UI:
                             what=again))
         if not is_yes(ans):
             self.yt_fix, self.yt_fix_state = None, "no"
+            self.give_up(fix)
             self.say(_("Ok, yt-dlp was not updated (I won't ask again until sarau is reopened)."))
             return
         self.yt_fix_state = "updating"
@@ -1967,6 +2015,8 @@ class UI:
         updated = ok and after != before
         self.yt_fix_state = "done" if updated else "no"  # before taking the list: nothing new gets into it
         fix, self.yt_fix = self.yt_fix, None
+        if not ok or not updated:
+            self.give_up(fix)
         if not ok:
             self.say(_("Could not update yt-dlp: {err}",
                        err=(msg or [_("unknown error")])[-1]))
@@ -1982,12 +2032,19 @@ class UI:
         if fix["search"] and self.mode == "youtube" and self.yquery == fix["search"]:
             self.youtube(fix["search"])
 
+    @staticmethod
+    def give_up(fix):
+        """The downloads waiting for yt-dlp to be updated won't be retried."""
+        for item in fix["items"]:
+            if item.get("on_fail"):
+                item["on_fail"](fix["err"])
+
     def enqueue(self, item, quiet=False):
         d = self.dl
         if any(x["id"] == item["id"] for x in d["queue"]) or (d["cur"] or {}).get("id") == item["id"]:
             if not quiet:
                 self.say(_("'{name}' is already being downloaded.", name=item["name"]))
-            return
+            return False
         d["queue"].append(item)
         if not quiet:
             self.say(_("'{name}' joined the download queue — keep choosing or press Esc to go back.",
@@ -1995,6 +2052,7 @@ class UI:
         if not d["running"]:
             d["running"] = True
             threading.Thread(target=self.download_worker, daemon=True).start()
+        return True
 
     def download_worker(self):
         d, pl = self.dl, self.pl
@@ -2012,7 +2070,12 @@ class UI:
                 if not (isinstance(e, YtDlpError) and self.yt_failed(str(e), item=item)):
                     self.say(_("Could not download '{name}': {err}",
                                name=item["name"], err=e))
+                    if item.get("on_fail"):  # (an imported list keeps track of what failed)
+                        item["on_fail"](str(e))
                 d["done"].append((False, item["name"]))
+            else:
+                if item.get("on_done"):  # an imported list puts the song in its playlist
+                    item["on_done"](idx)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
         d["cur"], d["running"] = None, False
@@ -2023,8 +2086,8 @@ class UI:
     def add_items(self):
         return sorted(self.pl.lists, key=str.lower) + [None]
 
-    def prompt(self, label, initial=""):
-        """Reads text on the last line. Returns None if cancelled with Esc."""
+    def prompt(self, label, initial="", complete=None):
+        """Reads text on the last line. Returns None if cancelled with Esc. complete(text) is what Tab does."""
         scr = self.scr
         text = initial
         scr.timeout(-1)
@@ -2043,6 +2106,8 @@ class UI:
                     return None
                 if ch in (curses.KEY_BACKSPACE, "\x7f", "\b"):
                     text = text[:-1]
+                elif ch == "\t" and complete:
+                    text = complete(text)
                 elif isinstance(ch, str) and ch.isprintable():
                     text += ch
         finally:
