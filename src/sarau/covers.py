@@ -52,7 +52,8 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
         return path
     miss = path + ".no-cover"
     if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < 7 * 86400:
-        return None  # already tried this week
+        # already tried this week; when upgrading, the cover there is still good: keep it
+        return path if upgrade else None
     os.makedirs(COVER_DIR, exist_ok=True)
     if not rgid:
         q = lambda s: s.replace('"', "").replace("’", "'")
@@ -71,6 +72,8 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
             with open(path + ".tmp", "wb") as f:
                 f.write(data)
             os.replace(path + ".tmp", path)
+            if os.path.exists(miss):  # a "no cover" from an earlier try no longer holds
+                os.remove(miss)
             if upgrade:
                 open(path + ".hd", "w").close()
             return path

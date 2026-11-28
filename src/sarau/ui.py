@@ -675,7 +675,10 @@ class UI:
                     self.covers.pop(key, None)  # network error: try again later
                 time.sleep(5)
                 continue
-            if upgrade:  # the image changed: discard the versions of it already prepared
+            if upgrade:
+                if not path:  # no larger version: the cover already there stays
+                    continue
+                # the image changed: discard the versions of it already prepared
                 self.img_seq = {k: v for k, v in self.img_seq.items() if k[0] != path}
                 self.art_cache = {k: v for k, v in self.art_cache.items() if k[0] != path}
                 self.img_shown = None
