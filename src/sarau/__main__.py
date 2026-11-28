@@ -3,6 +3,8 @@
 Usage: sarau [FOLDER] [-a] [-f NAME | -b ARTIST | -l ALBUM] [--lang CODE]
        sarau [FOLDER] --export TARGET [-o FILE]     (TARGET: all, a playlist, an album or an artist)
        sarau [FOLDER] --import FILE
+       sarau [FOLDER] --backup [FILE] [--with-songs]   (everything saved, in one file)
+       sarau --restore FILE                            (into the default music folder)
        -a   start in shuffle mode (also --shuffle)
        -f   start playing a saved playlist (also --playlist)
        -b   play only one artist, e.g.: sarau -b "system of"  (also --artist)
@@ -55,6 +57,7 @@ from .ui import UI
 from .transfer import run_export, run_import
 from .mpris import start_mpris
 from .uninstall import run_uninstall
+from .backup import run_backup, run_restore
 
 
 def main():
@@ -84,6 +87,16 @@ def main():
                     help=_("file for --export (default: print on the screen)"))
     ap.add_argument("--import", dest="importar", metavar=_("FILE"),
                     help=_("download the songs on a list (skips the ones already downloaded); creates/completes its playlists"))
+    bk = ap.add_argument_group(_("backup"),
+                               _("--backup saves in a single file everything sarau keeps about the music folder: "
+                                 "playlists, song order, artist/album of each song, listening stats, where each "
+                                 "queue stopped, lyrics and covers. --restore puts it back into the default music "
+                                 "folder (choose it first with --music-dir), without overwriting what is already there."))
+    bk.add_argument("--backup", nargs="?", const="", metavar=_("FILE"),
+                    help=_("create the backup (default: sarau-backup-DATE.tar.gz in the current folder)"))
+    bk.add_argument("--with-songs", action="store_true",
+                    help=_("also put the music files in the backup (it gets as big as the folder)"))
+    bk.add_argument("--restore", metavar=_("FILE"), help=_("restore a backup made with --backup"))
     un = ap.add_argument_group(_("uninstalling"),
                                _("--uninstall removes sarau and everything it created, except your music files. "
                                  "The --keep-* options keep parts of it."))
@@ -129,6 +142,16 @@ def main():
         sys.exit(_("The --keep-*, --remove-yt-dlp, --dry-run and -y options only work together with --uninstall."))
     if opts.uninstall:
         sys.exit(run_uninstall(opts))
+    if opts.with_songs and opts.backup is None:
+        sys.exit(_("--with-songs only works together with --backup."))
+    if opts.restore is not None:
+        if opts.backup is not None or opts.export or opts.importar:
+            sys.exit(_("Use --restore alone (not with --backup, --export or --import)."))
+        if opts.pasta:
+            sys.exit(_("--restore always goes into the default music folder; to use another one, "
+                       "choose it first with: sarau --music-dir FOLDER"))
+    if opts.restore is not None and not opts.music_dir:
+        sys.exit(run_restore(opts.restore))
     if opts.music_dir:
         folder = os.path.abspath(os.path.expanduser(opts.music_dir))
         err = make_music_dir(folder)
@@ -139,13 +162,15 @@ def main():
         except OSError as e:
             sys.exit(_("Could not save the music folder: {err}", err=e))
         print(_("Default music folder: {dir}", dir=short_path(folder)))
+        if opts.restore is not None:
+            sys.exit(run_restore(opts.restore))
     elif opts.pasta:
         folder = os.path.abspath(os.path.expanduser(opts.pasta))
         if not saved and not os.path.isfile(folder) and not make_music_dir(folder):
             set_music_dir(folder)  # first time: the given folder becomes the default
     elif saved:
         folder = saved
-    elif opts.export:
+    elif opts.export or opts.backup is not None:
         sys.exit(_("No music folder chosen yet. Choose one with: sarau --music-dir FOLDER"))
     else:
         folder = ask_music_dir()
@@ -153,6 +178,10 @@ def main():
         sys.exit(_("The music folder {dir} does not exist (was it moved, or is the drive not mounted?). "
                    "Choose another one with: sarau --music-dir FOLDER",
                    dir=short_path(folder)))
+    if opts.backup is not None:
+        if opts.export or opts.importar:
+            sys.exit(_("Use --backup alone (not with --export or --import)."))
+        sys.exit(run_backup(folder, opts.backup, opts.with_songs))
     if opts.export and opts.importar:
         sys.exit(_("Use --export or --import, not both."))
     if opts.output and not opts.export:

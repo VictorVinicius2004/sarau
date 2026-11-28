@@ -38,6 +38,8 @@ A escolha fica salva. Para voltar ao inglês, use `sarau --lang en`.
 - **Downloads** (do YouTube, pelo yt-dlp): uma música por vez, ou um álbum inteiro. No álbum inteiro, só as músicas que você
   ainda não tem são baixadas.
 - **Exportar e importar listas** em texto, para levar suas músicas e faixas para outro computador.
+- **Backup de tudo** num único arquivo (faixas, estatísticas, letras, capas, onde cada fila parou e, se você
+  quiser, as próprias músicas), para restaurar em outro computador.
 - Filtro, seleção de várias músicas, exclusão para a lixeira e suporte a mouse.
 
 ## Instalação
@@ -157,6 +159,23 @@ Nirvana - Lithium
 
 As linhas que vêm depois de `# playlist: Nome` vão para essa faixa (arquivos antigos, com `# faixa:`, também
 valem). As outras linhas que começam com `#` são ignoradas. Feche o `sarau` antes de importar.
+
+### Backup
+
+```sh
+sarau --backup                             # tudo o que o sarau salvou, em sarau-backup-DATA.tar.gz
+sarau --backup ~/backup.tar --with-songs   # junto com os arquivos de música (fica do tamanho da pasta)
+sarau --restore ~/backup.tar               # coloca tudo de volta na pasta de músicas padrão
+```
+
+O backup tem as faixas, a ordem das músicas, a banda e o álbum de cada música, as estatísticas de escuta, onde
+cada fila parou, as letras e as capas. Com `--with-songs`, também tem os arquivos de música.
+
+O `--restore` precisa de uma pasta de músicas padrão. Num computador novo, escolha antes com
+`sarau --music-dir PASTA`. Nada do que já existe é sobrescrito: músicas e letras que já estão lá ficam como estão,
+faixas com o mesmo nome ganham as músicas que faltam e as estatísticas são somadas sem repetir (restaurar o mesmo
+backup duas vezes não conta nada em dobro). Um backup sem as músicas só as encontra se elas estiverem na pasta
+com os mesmos nomes. Feche o `sarau` antes de restaurar.
 
 ## Idiomas
 

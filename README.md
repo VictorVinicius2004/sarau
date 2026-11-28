@@ -30,6 +30,8 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
 - **Downloads** (from YouTube, with yt-dlp): one song at a time, or a whole album. For a whole album, only the songs you don't have
   yet are downloaded.
 - **Export and import song lists** as text, to take your songs and playlists to another computer.
+- **Backup of everything** in a single file (playlists, stats, lyrics, covers, where each queue stopped and,
+  if you want, the songs themselves), to restore on another computer.
 - Filtering, selecting many songs at once, deleting to the trash, mouse support.
 - **Interface in English or Portuguese**, and other languages can be added (see [Languages](#languages)).
 
@@ -152,6 +154,23 @@ Nirvana - Lithium
 
 The lines after `# playlist: Name` go to that playlist. Other lines starting with `#` are ignored.
 Close sarau before importing.
+
+### Backup
+
+```sh
+sarau --backup                             # everything sarau saved, in sarau-backup-DATE.tar.gz
+sarau --backup ~/backup.tar --with-songs   # the music files too (the file gets as big as the folder)
+sarau --restore ~/backup.tar               # puts it all back into the default music folder
+```
+
+The backup has the playlists, the song order, each song's artist and album, the listening stats, where each queue
+stopped, the lyrics and the covers. With `--with-songs`, it also has the music files.
+
+`--restore` needs a default music folder. On a new computer, choose it first with `sarau --music-dir FOLDER`.
+Nothing that's already there is overwritten: songs and lyrics that already exist stay as they are, playlists with
+the same name get the missing songs, and the stats are merged (restoring the same backup twice doesn't count
+anything twice). A backup without the songs only finds them if they're in the folder with the same names.
+Close sarau before restoring.
 
 ## Languages
 

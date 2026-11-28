@@ -49,12 +49,16 @@
  "(You can change it later with: sarau --music-dir FOLDER)": "(Dá para trocar depois com: sarau --music-dir PASTA)",
  ", {n} replaced by the synced version": ", {n} trocadas pela versão sincronizada",
  ", {n} with errors": ", {n} com erro",
+ "--backup saves in a single file everything sarau keeps about the music folder: playlists, song order, artist/album of each song, listening stats, where each queue stopped, lyrics and covers. --restore puts it back into the default music folder (choose it first with --music-dir), without overwriting what is already there.": "--backup guarda num único arquivo tudo o que o sarau mantém sobre a pasta de músicas: faixas, ordem das músicas, banda/álbum de cada música, estatísticas de escuta, onde cada fila parou, letras e capas. --restore coloca tudo de volta na pasta de músicas padrão (escolha antes com --music-dir), sem sobrescrever o que já está lá.",
+ "--restore always goes into the default music folder; to use another one, choose it first with: sarau --music-dir FOLDER": "--restore sempre vai para a pasta de músicas padrão; para usar outra, escolha antes com: sarau --music-dir PASTA",
  "--uninstall removes sarau and everything it created, except your music files. The --keep-* options keep parts of it.": "--uninstall remove o sarau e tudo o que ele criou, menos os seus arquivos de música. As opções --keep-* mantêm partes disso.",
+ "--with-songs only works together with --backup.": "--with-songs só vale junto com --backup.",
  "-o/--output only works together with --export.": "-o/--output só vale junto com --export.",
  ".": ",",
  "60×14.": "menos 60×14.",
  "; no result: {names} (try b, or t to sync by hand)": "; sem resultado: {names} (tente b, ou t para sincronizar à mão)",
  "Add {what} to a playlist": "Adicionar {what} à faixa",
+ "Adding the songs: {n} of {total}": "Adicionando as músicas: {n} de {total}",
  "Album": "Álbum",
  "Album '{text}' not found": "Álbum '{text}' não encontrado",
  "album covers": "capas dos álbuns",
@@ -73,6 +77,7 @@
  "All songs in this queue were edited by hand — nothing to identify.": "Todas as músicas desta fila foram editadas à mão — nada para identificar.",
  "already downloaded": "já está baixada",
  "already in this playlist": "já está nesta faixa",
+ "also put the music files in the backup (it gets as big as the folder)": "coloca também os arquivos de música no backup (ele fica do tamanho da pasta)",
  "also remove the yt-dlp in ~/.local/bin (the one install.sh downloads)": "também remove o yt-dlp de ~/.local/bin (o que o install.sh baixa)",
  "Also send its {n} song to the trash{note}? (y/n, Esc cancels everything): ": [
   "Mandar também a {n} música dela para a lixeira{note}? (s/n, Esc cancela tudo): ",
@@ -93,15 +98,19 @@
  "Artists and albums are automatic — to change them, edit the song in the queue with i.": "Bandas e álbuns são automáticos — para mudar, edite a música na fila com i.",
  "Artists and albums are automatic — to change them, edit the song with i.": "Bandas e álbuns são automáticos — para mudar, edite a música com i.",
  "Artists and albums are created automatically from the songs' information   {Esc} back to the queue": "Bandas e álbuns são criados sozinhos a partir das informações das músicas   {Esc} voltar para a fila",
+ "backup": "backup",
+ "Backup saved to {file} ({size}): {what}, the listening stats and where each queue stopped.": "Backup salvo em {file} ({size}): {what}, as estatísticas de escuta e onde cada fila parou.",
  "Bars off.": "Barras desligadas.",
  "Bars on.": "Barras ligadas.",
  "choose a playlist, artist or album and press Enter (or space to play the queue)": "escolha uma faixa, banda ou álbum e aperte Enter (ou espaço para tocar a fila)",
  "Choose the album with {↑}/{↓} and {Enter}: its songs appear, with ✔ on the ones you already have": "Escolha o álbum com {↑}/{↓} e {Enter}: aparecem as músicas dele, marcadas ✔ as que você já tem",
  "choose the default music folder (it is remembered)": "escolhe a pasta de músicas padrão (fica salva)",
+ "Choose the default music folder before restoring: sarau --music-dir FOLDER": "Escolha a pasta de músicas padrão antes de restaurar: sarau --music-dir PASTA",
  "CODE": "CÓDIGO",
  "compilation": "coletânea",
  "Confirm with -y to uninstall without a terminal.": "Confirme com -y para desinstalar sem um terminal.",
  "converting to mp3": "convertendo para mp3",
+ "Could not create the backup: {err}": "Não consegui criar o backup: {err}",
  "Could not create {dir}: {err}": "Não consegui criar {dir}: {err}",
  "Could not delete '{name}': {err}": "Não consegui excluir '{name}': {err}",
  "Could not delete {path}: {err}": "Não consegui apagar {path}: {err}",
@@ -109,9 +118,11 @@
  "Could not download (fix the name in the file and import again; downloaded songs are skipped):": "Não deu para baixar (corrija o nome no arquivo e importe de novo; as baixadas são puladas):",
  "Could not read {file}: {err}": "Não consegui ler {file}: {err}",
  "Could not rename '{name}': {err}": "Não consegui renomear '{name}': {err}",
+ "Could not restore: {err}": "Não consegui restaurar: {err}",
  "Could not save the language choice: {err}": "Não consegui salvar a escolha do idioma: {err}",
  "Could not save the music folder: {err}": "Não consegui salvar a pasta de músicas: {err}",
  "Could not update yt-dlp: {err}": "Não foi possível atualizar o yt-dlp: {err}",
+ "create the backup (default: sarau-backup-DATE.tar.gz in the current folder)": "cria o backup (padrão: sarau-backup-DATA.tar.gz na pasta atual)",
  "Default music folder: {dir}": "Pasta de músicas padrão: {dir}",
  "Delete '{song}' from the computer? The file goes to the trash. (y/n): ": "Excluir '{song}' do computador? O arquivo vai para a lixeira. (s/n): ",
  "Delete the lyrics of '{song}' too? (y/n, Esc cancels everything): ": "Apagar a letra de '{song}' também? (s/n, Esc cancela tudo): ",
@@ -229,10 +240,12 @@
  "No visible song to mark.": "Nenhuma música visível para marcar.",
  "none yet — the songs need an artist and album (press I in the queue)": "nenhuma ainda — as músicas precisam ter banda e álbum (aperte I na fila)",
  "not found on YouTube": "não encontrada no YouTube",
+ "Note: sarau is open on this folder; the backup has what it saved up to now.": "Aviso: o sarau está aberto nesta pasta; o backup tem o que ele salvou até agora.",
  "nothing downloaded yet": "nada baixado ainda",
  "Nothing found named '{target}'. Use all, the name of a playlist, an album or an artist.": "Nada encontrado com o nome '{target}'. Use all/tudo, o nome de uma faixa, de um álbum ou de uma banda.",
  "Nothing found. Press / to try another text.": "Nada encontrado. Aperte / para tentar outro texto.",
  "Nothing matches the filter.": "Nada combina com o filtro.",
+ "Nothing new to restore: everything in the backup is already in {dir}.": "Nada novo para restaurar: tudo o que está no backup já está em {dir}.",
  "Nothing playing": "Nada tocando",
  "Nothing to download: all songs on this album are already downloaded or queued.": "Nada para baixar: todas as músicas deste álbum já estão baixadas ou na fila.",
  "Nothing to remove.": "Nada para remover.",
@@ -281,8 +294,12 @@
  "remixes": "remixes",
  "remove sarau, its data and settings (your music files are never deleted)": "remove o sarau, os dados e as configurações (os arquivos de música nunca são apagados)",
  "repeat {mode}": "repetir {mode}",
+ "restore a backup made with --backup": "restaura um backup feito com --backup",
+ "Restored into {dir}: {what}.": "Restaurado em {dir}: {what}.",
+ "Restoring the songs: {n} of {total}": "Restaurando as músicas: {n} de {total}",
  "sarau is open (on {dir}). Close it before uninstalling.": "O sarau está aberto (em {dir}). Feche-o antes de desinstalar.",
  "sarau is open on this folder. Close it before importing (otherwise it would overwrite the imported playlists).": "O sarau está aberto nesta pasta. Feche-o antes de importar (senão ele salvaria por cima das faixas importadas).",
+ "sarau is open on this folder. Close it before restoring (otherwise it would overwrite what's restored).": "O sarau está aberto nesta pasta. Feche-o antes de restaurar (senão ele sobrescreveria o que foi restaurado).",
  "save the song list to a text file: all, or the name of a playlist, album or artist": "salva a lista de músicas num arquivo de texto: all/tudo, ou o nome de uma faixa, álbum ou banda",
  "Saved: '{title}' — {artist} — {album} (file: {file}).": "Salvo: '{title}' — {artist} — {album} (arquivo: {file}).",
  "Search (e.g. artist and song name; Esc cancels): ": "Pesquisar (ex.: artista e nome da música; Esc cancela): ",
@@ -319,10 +336,12 @@
  "The bars need ffmpeg and numpy (python-numpy).": "As barras precisam do ffmpeg e do numpy (python-numpy).",
  "The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue": "A capa e as músicas do álbum selecionado aparecem à direita   {Esc} ou {f} voltar à fila",
  "The list on the right shows the selected artist's songs   {Esc} or {f} back to the queue": "A lista à direita mostra as músicas da banda selecionada   {Esc} ou {f} voltar à fila",
+ "the listening stats": "as estatísticas de escuta",
  "the lyrics of {n} song without lyrics": [
   "a letra de {n} música sem letra",
   "a letra de {n} músicas sem letra"
  ],
+ "The music files are not in it (add --with-songs to take them along).": "Os arquivos de música não estão nele (use --with-songs para levá-los junto).",
  "The music folder {dir} does not exist (was it moved, or is the drive not mounted?). Choose another one with: sarau --music-dir FOLDER": "A pasta de músicas {dir} não existe (foi movida, ou o disco não está montado?). Escolha outra com: sarau --music-dir PASTA",
  "The playing song has no saved lyrics — select it and press L to add them.": "A música tocando não tem letra salva — selecione-a e aperte L para adicionar.",
  "The playing song has no saved lyrics — use b to search or L to write them.": "A música tocando não tem letra salva — use b para buscar ou L para escrever.",
@@ -341,6 +360,7 @@
  "These lyrics have no timing — sync them with t or search for a synced version with B.": "Esta letra não tem tempo — sincronize com t ou busque uma versão sincronizada com B.",
  "These stay:": "Ficam:",
  "These will be deleted:": "Serão apagados:",
+ "This backup was made by a newer sarau. Update sarau to restore it.": "Este backup foi feito por um sarau mais novo. Atualize o sarau para restaurá-lo.",
  "This song has no saved lyrics": "Esta música não tem letra salva",
  "Time": "Tempo",
  "Tip: press Enter when the singer starts the line; at the end the lyrics are saved automatically": "Dica: aperte Enter quando o cantor começar a linha; no fim a letra é salva sozinha",
@@ -351,10 +371,13 @@
  "unknown artist and album": "banda e álbum desconhecidos",
  "unknown error": "erro desconhecido",
  "Updating yt-dlp…": "Atualizando o yt-dlp…",
+ "Use --backup alone (not with --export or --import).": "Use --backup sozinho (sem --export ou --import).",
  "Use --export or --import, not both.": "Use --export ou --import, não os dois juntos.",
+ "Use --restore alone (not with --backup, --export or --import).": "Use --restore sozinho (sem --backup, --export ou --import).",
  "use another music folder, only this time (the saved one is: {dir})": "usa outra pasta de músicas, só desta vez (a salva é: {dir})",
  "Use only one of these options: --playlist, --artist or --album.": "Use só uma destas opções: --faixa, --banda ou --album.",
  "Welcome to sarau!": "Boas-vindas ao sarau!",
+ "where each queue stopped": "onde cada fila parou",
  "Which folder should hold your music? sarau plays the songs in it and saves the downloads there.": "Em qual pasta ficam as suas músicas? O sarau toca as músicas dela e salva os downloads nela.",
  "Window too small.": "Janela pequena demais.",
  "y": "s",
@@ -387,6 +410,7 @@
  "{Enter} on the song list downloads all missing ones   {/} search another album   {Esc} back": "{Enter} na lista de músicas baixa todas as que faltam   {/} buscar outro álbum   {Esc} voltar",
  "{Esc} cancel": "{Esc} cancelar",
  "{Esc} clears filter / marks   (tip: {/} filters, {M} marks everything left and {Del} deletes them at once)": "{Esc} limpa filtro / marcações   (dica: {/} filtra, {M} marca todas as que sobraram e {Del} exclui de uma vez)",
+ "{file} is not a sarau backup (made with sarau --backup).": "{file} não é um backup do sarau (feito com sarau --backup).",
  "{f} playlists, artists and albums   {N} new playlist": "{f} faixas, bandas e álbuns   {N} nova faixa",
  "{have} of {n} already downloaded": "{have} de {n} já baixadas",
  "{have} of {n} are already in it": "{have} de {n} já estão nela",
@@ -398,9 +422,17 @@
   "{n} álbum",
   "{n} álbuns"
  ],
+ "{n} cover": [
+  "{n} capa",
+  "{n} capas"
+ ],
  "{n} downloaded": [
   "{n} baixada",
   "{n} baixadas"
+ ],
+ "{n} lyrics file": [
+  "{n} letra",
+  "{n} letras"
  ],
  "{n} marked": [
   "{n} marcada",
@@ -409,6 +441,10 @@
  "{n} of them has saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ": [
   "{n} delas tem letra salva. Apagar as letras também? (s/n, Esc cancela tudo): ",
   "{n} delas têm letra salva. Apagar as letras também? (s/n, Esc cancela tudo): "
+ ],
+ "{n} playlist": [
+  "{n} faixa",
+  "{n} faixas"
  ],
  "{n} result": [
   "{n} resultado",
@@ -426,6 +462,14 @@
   "{n} música exportada ({what}) para {file}",
   "{n} músicas exportadas ({what}) para {file}"
  ],
+ "{n} song from the backup is not in the folder (the backup has no music files: copy them into the folder with the same names, or make the backup with --with-songs).": [
+  "{n} música do backup não está na pasta (o backup não tem os arquivos de música: copie-os para a pasta com os mesmos nomes, ou faça o backup com --with-songs).",
+  "{n} músicas do backup não estão na pasta (o backup não tem os arquivos de música: copie-os para a pasta com os mesmos nomes, ou faça o backup com --with-songs)."
+ ],
+ "{n} song from the backup is not in the folder.": [
+  "{n} música do backup não está na pasta.",
+  "{n} músicas do backup não estão na pasta."
+ ],
  "{n} song from “{album}” joined the download queue{skip}.": [
   "{n} música de “{album}” entrou na fila de download{skip}.",
   "{n} músicas de “{album}” entraram na fila de download{skip}."
@@ -433,6 +477,10 @@
  "{n} song marked — a adds it to a playlist, Del deletes it (Esc clears).": [
   "{n} música marcada — a põe numa faixa, Del exclui (Esc limpa).",
   "{n} músicas marcadas — a põe numa faixa, Del exclui (Esc limpa)."
+ ],
+ "{n} song was already in the folder and was kept as it was.": [
+  "{n} música já estava na pasta e ficou como estava.",
+  "{n} músicas já estavam na pasta e ficaram como estavam."
  ],
  "{n} song went to the trash (it can be restored from the file manager).": [
   "{n} música foi para a lixeira (dá para restaurar pelo gerenciador de arquivos).",
