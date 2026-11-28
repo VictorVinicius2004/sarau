@@ -122,8 +122,8 @@ Se você passar uma pasta antes de ter escolhido alguma, ela vira a padrão.
 sarau                       # abre a sua pasta de músicas onde você parou, pausada (na primeira vez, na aba Faixas)
 sarau ~/OutraPasta          # outra pasta, só desta vez
 sarau -f "Minha faixa"      # já começa tocando uma faixa
-sarau -b "system of"        # só uma banda (basta parte do nome)
-sarau -l toxicity           # só um álbum
+sarau -b "josh wood"        # só um artista (basta parte do nome)
+sarau -l "the slip"         # só um álbum
 sarau -a                    # modo aleatório
 ```
 
@@ -155,9 +155,9 @@ sarau --import musicas.txt                # baixa as que faltam e cria ou comple
 O arquivo tem uma música por linha. O álbum e a duração são opcionais, então dá para escrever a lista à mão:
 
 ```
-# playlist: Rock Pesado
-Metallica - Metallica - Enter Sandman [5:31]
-Nirvana - Lithium
+# playlist: Música Livre
+Nine Inch Nails - The Slip - Discipline [4:19]
+Brad Sucks - Making Me Nervous
 ```
 
 As linhas que vêm depois de `# playlist: Nome` vão para essa faixa (arquivos antigos, com `# faixa:`, também

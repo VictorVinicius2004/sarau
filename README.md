@@ -117,8 +117,8 @@ If you pass a folder before choosing any default, that folder becomes the defaul
 sarau                       # opens your music folder where you left off, paused (the first time, on the Playlists tab)
 sarau ~/OtherFolder         # another folder, only this time
 sarau -f "My playlist"      # starts playing a playlist
-sarau -b "system of"        # only one artist (part of the name is enough)
-sarau -l toxicity           # only one album
+sarau -b "josh wood"        # only one artist (part of the name is enough)
+sarau -l "the slip"         # only one album
 sarau -a                    # shuffle mode
 ```
 
@@ -150,9 +150,9 @@ sarau --import songs.txt                   # downloads the missing songs and cre
 The file has one song per line. The album and the duration are optional, so you can write a list by hand:
 
 ```
-# playlist: Heavy Rock
-Metallica - Metallica - Enter Sandman [5:31]
-Nirvana - Lithium
+# playlist: Free Music
+Nine Inch Nails - The Slip - Discipline [4:19]
+Brad Sucks - Making Me Nervous
 ```
 
 The lines after `# playlist: Name` go to that playlist. Other lines starting with `#` are ignored.
