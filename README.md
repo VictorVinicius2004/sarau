@@ -19,6 +19,9 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
 - **Lyrics** from [LRCLIB](https://lrclib.net), karaoke style when the lyrics have timing. You can write them,
   shift their timing and sync them by hand.
 - **Audio bars** that follow the music, from bass to treble.
+- **Picks up where you left off.** sarau remembers each queue's order (shuffled too) and the song and second
+  you were at. When you open it again, that queue is there, paused at the same moment, ready to continue. Going
+  back to a queue while sarau is open also continues where it stopped (`-a` starts a new shuffle instead).
 - **Listening stats:** the Stats tab shows how many hours you've spent listening (all time, per year and per month,
   past ones too) and your most listened songs, artists and albums in each period. Bars show a retrospective,
   year by year or month by month: `p` switches between all time, year and month, and `[`/`]` go back and forward. Only the time a song is actually playing counts (pauses and skipping ahead don't).
@@ -107,7 +110,7 @@ If you pass a folder before choosing any default, that folder becomes the defaul
 ## Usage
 
 ```sh
-sarau                       # opens your music folder on the Playlists tab, without playing
+sarau                       # opens your music folder where you left off, paused (the first time, on the Playlists tab)
 sarau ~/OtherFolder         # another folder, only this time
 sarau -f "My playlist"      # starts playing a playlist
 sarau -b "system of"        # only one artist (part of the name is enough)

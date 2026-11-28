@@ -9,7 +9,7 @@ Usage: sarau [FOLDER] [-a] [-f NAME | -b ARTIST | -l ALBUM] [--lang CODE]
        -l   play only one album, e.g.: sarau -l toxicity      (also --album)
        --lang CODE   interface language (e.g. en, pt_BR; "list" shows the installed ones); it is remembered
        --music-dir FOLDER   choose the default music folder (it is remembered; asked on the first run)
-       (FOLDER uses another folder only this time; without -f/-b/-l, opens the Playlists tab without playing)
+       (FOLDER uses another folder only this time; without -f/-b/-l, continues the last queue, paused)
 
 Uses mpv to play, MusicBrainz for artist/album, the Cover Art Archive for covers,
 lrclib.net for lyrics and yt-dlp to download from YouTube. MIT license.
@@ -22,6 +22,7 @@ if sys.version_info < (3, 9):
 import argparse
 import os
 import shutil
+import signal
 
 try:
     import curses
@@ -179,7 +180,8 @@ def main():
                 break
             except locale.Error:
                 pass
-    # with -f/-b/-l it starts playing what was asked; without them, it opens on Playlists without playing anything
+    # with -f/-b/-l it opens what was asked; without them, the last queue (or Playlists, the first time).
+    # A queue that was played before comes back paused at the song and second where it stopped
     pl = Player(folder, songs, opts.aleatorio, opts.faixa, opts.banda, opts.album,
                 idle=not (opts.faixa or opts.banda or opts.album))
     try:
@@ -188,6 +190,9 @@ def main():
             f.write(str(os.getpid()))
     except OSError:
         pass
+    # terminal closed or system shutting down: still save where the queue stopped (the finally below)
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, lambda *_a: sys.exit(0))
     start_mpris(pl)  # media keys, wireless headphones, taskbar and lock screen
     try:
         curses.wrapper(lambda scr: UI(scr, pl).run())
@@ -202,6 +207,7 @@ def main():
         if Image is not None and graphics_supported():
             sys.stdout.write(KITTY_CLEAR)
             sys.stdout.flush()
+        pl.save_session()  # the queue's order and position, to continue from here next time
         pl.mpv.close()
         pl.stats.save()
 

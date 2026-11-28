@@ -27,6 +27,9 @@ A escolha fica salva. Para voltar ao inglês, use `sarau --lang en`.
 - **Letras** do [LRCLIB](https://lrclib.net), em estilo karaokê quando a letra tem os tempos. Dá para
   escrever, ajustar o atraso e sincronizar à mão.
 - **Barras de áudio** que acompanham a música, dos graves aos agudos.
+- **Continua de onde parou.** O sarau lembra a ordem de cada fila (embaralhada também) e a música e o segundo
+  em que você estava. Ao abrir de novo, essa fila está lá, pausada no mesmo momento, pronta para continuar. Voltar
+  para uma fila com o sarau aberto também continua de onde ela parou (`-a` começa um embaralhamento novo).
 - **Estatísticas de escuta:** a aba Estatísticas mostra quantas horas você já passou ouvindo música (no total, por ano e por mês,
   inclusive os passados) e as músicas, bandas e álbuns que você mais ouviu em cada período. Barras mostram uma
   retrospectiva, ano a ano ou mês a mês: `p` alterna entre total, ano e mês, e `[`/`]` voltam e avançam. Só conta o tempo em que a música está tocando (pausa e pulo para a frente não contam).
@@ -112,7 +115,7 @@ Se você passar uma pasta antes de ter escolhido alguma, ela vira a padrão.
 ## Uso
 
 ```sh
-sarau                       # abre a sua pasta de músicas na aba Faixas, sem tocar nada
+sarau                       # abre a sua pasta de músicas onde você parou, pausada (na primeira vez, na aba Faixas)
 sarau ~/OutraPasta          # outra pasta, só desta vez
 sarau -f "Minha faixa"      # já começa tocando uma faixa
 sarau -b "system of"        # só uma banda (basta parte do nome)

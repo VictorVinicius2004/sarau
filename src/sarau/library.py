@@ -120,6 +120,30 @@ def state_file(folder):
     return os.path.join(STATE_DIR, h + ".json")
 
 
+def session_file(folder):
+    """Where each queue's order and stopping point are saved (one file per folder, next to the state)."""
+    return state_file(folder)[:-len(".json")] + "-session.json"
+
+
+def load_session(folder):
+    try:
+        with open(session_file(folder), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict) or not isinstance(data.get("queues"), dict):
+        data = {"queues": {}}
+    return data
+
+
+def save_session(folder, data):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = session_file(folder) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, session_file(folder))
+
+
 def load_state(folder, songs):
     try:
         with open(state_file(folder), encoding="utf-8") as f:

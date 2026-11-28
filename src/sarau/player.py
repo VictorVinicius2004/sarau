@@ -18,11 +18,13 @@ except ImportError:
 
 from .config import STATE_DIR
 from .i18n import _, _n
-from .library import load_state, move_to_trash, safe_filename, save_state
+from .library import load_session, load_state, move_to_trash, safe_filename, save_session, save_state
 from .meta import _meta_cache, norm, song_meta
 from .lyrics import lyrics_path
 from .musicbrainz import identify
 from .stats import MAX_STEP, Stats
+
+SESSION_EVERY = 15.0  # seconds between saves of where each queue stopped
 
 
 REPEAT_MODES = ["desligado", "fila", "música"]  # internal (saved) values; the text on screen is REPEAT_LABELS
@@ -200,18 +202,29 @@ class Player:
         self.finished = False
         self.stopped = False    # opened without playing anything (until a song or playlist is chosen)
         self.stats = Stats()    # time listened and most listened
+        self.resume_at = None   # position to seek to once the resumed song loads
+        self.session = load_session(folder)  # each queue's order and where it stopped
+        self.session_at = time.monotonic()
         self.mpv = NullMpv() if headless else Mpv(self.on_event)
         if headless:
             return
         for n, prop in enumerate(("time-pos", "duration", "pause", "volume"), 1):
             self.mpv.cmd("observe_property", n, prop)
-        if shuffle:  # on start, shuffles the whole queue (including the first song)
-            random.shuffle(self.order)
-            self.shuffle = True
-        if idle or not self.order:
-            self.stopped = True
+        # picks up where it stopped (paused): the last queue, or the one asked for with -f/-b/-l.
+        # -a asks for a new shuffle, so it starts over.
+        if not shuffle and (self.resume_last() if idle else self.resume(play=False)):
+            if self.session.get("repeat") in range(len(REPEAT_MODES)):
+                self.repeat = self.session["repeat"]
+            if isinstance(self.session.get("volume"), int):
+                self.mpv.cmd("set_property", "volume", self.session["volume"])
         else:
-            self.play_pos(0)
+            if shuffle:  # on start, shuffles the whole queue (including the first song)
+                random.shuffle(self.order)
+                self.shuffle = True
+            if idle or not self.order:
+                self.stopped = True
+            else:
+                self.play_pos(0)
         todo = [i for i in range(len(songs)) if i not in self.meta]
         if todo:  # new songs: identify artist/album in the background
             self.start_identify(todo)
@@ -224,6 +237,8 @@ class Player:
                 v = ev.get("data")
                 p = ev.get("name")
                 if p == "time-pos":
+                    if self.resume_at is not None:  # resumed song still loading: keep showing where it stopped
+                        return
                     self.count_listened((v or 0.0) - self.time)
                     self.time = v or 0.0
                     self.time_wall = time.monotonic()
@@ -233,8 +248,14 @@ class Player:
                     self.paused = bool(v)
                 elif p == "volume" and v is not None:
                     self.volume = int(round(v))
+            elif name == "file-loaded" and self.resume_at is not None:
+                self.mpv.cmd("seek", self.resume_at, "absolute")
+                self.resume_at = None
             elif name == "end-file" and ev.get("reason") in ("eof", "error"):
                 self.advance(auto=True)
+            if (ev.get("name") == "pause" or time.monotonic() - self.session_at > SESSION_EVERY) \
+                    and not self.stopped:
+                self.save_session()
 
     def count_listened(self, step):
         """The position moved step seconds: adds it to the stats (jumps with seek don't count)."""
@@ -263,9 +284,22 @@ class Player:
             self.finished = self.stopped = False
             self.time = self.duration = 0.0
             self.time_wall = time.monotonic()
+            self.resume_at = None
             self.stats.new_play()
             self.mpv.cmd("loadfile", self.songs[self.current()], "replace")
             self.mpv.cmd("set_property", "pause", False)
+
+    def load_paused(self, pos, at):
+        """Loads the song at queue position pos, paused at second 'at' (to continue where it stopped)."""
+        with self.lock:
+            self.pos = self.cursor = pos
+            self.finished = self.stopped = False
+            self.time, self.duration, self.paused = at, 0.0, True
+            self.time_wall = time.monotonic()
+            self.resume_at = at if at > 0 else None
+            self.stats.new_play()
+            self.mpv.cmd("set_property", "pause", True)
+            self.mpv.cmd("loadfile", self.songs[self.current()], "replace")
 
     def toggle_pause(self):
         """Space: pause/resume; if nothing has played yet, plays the song selected in the queue."""
@@ -377,10 +411,106 @@ class Player:
             except OSError:
                 pass
 
-    def switch(self, name, view=None):
-        """Plays one of your playlists (name), an artist/album (view) or all songs (both None)."""
+    # --- saved session: each queue's order and where it stopped ---
+    def queue_key(self):
+        """Name of the current queue in the session file."""
+        if self.view:
+            kind, key = self.view
+            return kind + ":" + ("\t".join(key) if kind == "album" else key)
+        return "playlist:" + self.active if self.active is not None else "all"
+
+    def rel(self, idx):
+        return os.path.relpath(self.songs[idx], self.folder)
+
+    def remember(self):
+        """Notes the current queue's order and position in memory (save_session writes it to disk)."""
         with self.lock:
+            cur = self.current()
+            if self.stopped or cur is None:
+                return
+            if self.finished:  # reached the end: next time it starts from the beginning
+                cur, at = self.order[0], 0.0
+            else:
+                at = round(self.position(), 1)
+            key = self.queue_key()
+            self.session["queues"][key] = {
+                "active": self.active, "view": list(self.view) if self.view else None,
+                "order": [self.rel(i) for i in self.order], "song": self.rel(cur),
+                "time": at, "shuffle": self.shuffle}
+            self.session.update(last=key, repeat=self.repeat, volume=self.volume)
+
+    def save_session(self):
+        with self.lock:
+            self.remember()
+            self.session_at = time.monotonic()
+            try:
+                save_session(self.folder, self.session)
+            except OSError:
+                pass
+
+    def resume(self, play=False):
+        """Puts back the current queue's saved order and song, at the second where it stopped.
+        play=False leaves it paused. Returns False when this queue has nothing saved."""
+        with self.lock:
+            entry = self.session["queues"].get(self.queue_key())
+            if not isinstance(entry, dict):
+                return False
+            rel = {self.rel(i): i for i in range(len(self.songs)) if i not in self.deleted}
+            base = list(self.base())
+            members = set(base)
+            saved = [rel[r] for r in entry.get("order", []) if rel.get(r) in members]
+            if entry.get("shuffle"):  # songs that joined the queue since then go at the end
+                kept = set(saved)
+                order = saved + [i for i in base if i not in kept]
+            elif self.view:  # artist/album: its order (moved with J/K) only lasts while sarau is open
+                kept = set(saved)
+                order = saved + [i for i in base if i not in kept]
+                self.view_cache[self.view] = order
+            else:
+                order = base
+            if not order:
+                return False
+            self.order = list(order)
+            self.shuffle = bool(entry.get("shuffle"))
+            song = rel.get(entry.get("song"))
+            if song in self.order:
+                pos, at = self.order.index(song), float(entry.get("time") or 0)
+            else:  # the song left the queue (deleted or removed from the playlist): starts from the top
+                pos, at = 0, 0.0
+            self.load_paused(pos, at)
+            if play:
+                self.mpv.cmd("set_property", "pause", False)
+            return True
+
+    def resume_last(self):
+        """On opening sarau: the queue that was playing last time, paused where it stopped."""
+        entry = self.session["queues"].get(self.session.get("last"))
+        if not isinstance(entry, dict):
+            return False
+        view = entry.get("view")
+        if view:
+            view = (view[0], tuple(view[1]) if view[0] == "album" else view[1])
+            if self.group(view) is None:  # artist/album no longer in the library
+                return False
+            self.active, self.view = None, view
+        elif entry.get("active") is not None:
+            if entry["active"] not in self.lists:
+                return False
+            self.active, self.view = entry["active"], None
+        if self.resume():
+            return True
+        self.active, self.view = None, None
+        self.order = list(self.base())
+        return False
+
+    def switch(self, name, view=None):
+        """Plays one of your playlists (name), an artist/album (view) or all songs (both None).
+        A queue that was already played continues where it stopped."""
+        with self.lock:
+            self.remember()
             self.active, self.view = (None, view) if view else (name, None)
+            if self.resume(play=True):
+                return
             self.order = list(self.base())
             if self.shuffle:
                 random.shuffle(self.order)
@@ -493,6 +623,8 @@ class Player:
             for lst in self.view_cache.values():
                 lst[:] = [x for x in lst if x != idx]
             self.meta.pop(idx, None)
+            for pname in emptied:
+                self.session["queues"].pop("playlist:" + pname, None)
             self.save()
             # removes it from the queue that's playing
             if self.active in emptied or (self.view and not self.base()):
@@ -521,6 +653,11 @@ class Player:
             self.lists = {(new if k == old else k): v for k, v in self.lists.items()}
             if self.active == old:
                 self.active = new
+            q = self.session["queues"]
+            if "playlist:" + old in q:  # where it stopped goes along with the new name
+                q["playlist:" + new] = dict(q.pop("playlist:" + old), active=new)
+            if self.session.get("last") == "playlist:" + old:
+                self.session["last"] = "playlist:" + new
             self.save()
 
     def delete_playlist(self, name):
@@ -529,6 +666,7 @@ class Player:
             self.save()
             if self.active == name:
                 self.switch(None)
+            self.session["queues"].pop("playlist:" + name, None)
 
     def name(self, idx):
         """Song name (without artist/album, which are in the file name)."""
