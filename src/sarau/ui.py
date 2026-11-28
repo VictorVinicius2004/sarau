@@ -58,6 +58,10 @@ from .youtube import (
 from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
 from .player import ALL, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum
 from .stats import fmt_hours
+try:  # animations in place of the queue (need numpy, like the bars)
+    from .visualizer import Visualizer
+except ImportError:
+    Visualizer = None
 from . import commands
 
 
@@ -76,6 +80,7 @@ HELP = {
         _("{/} filter the queue by name, artist or album ({Esc} clears the filter)   {c} back to the playing song"),
         _("{(}/{)} lyrics late/early: shifts 0.25 s per press (saved for the song)"),
         _("{v} turns the bars that follow the music on/off (in the top card)"),
+        _("{V} shows an animation that follows the music in place of the queue   {e}/{E} changes the effect"),
     ],
     "artists": [
         _("{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)"),
@@ -162,6 +167,7 @@ FOOTER = {
     "edit": _("{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel"),
     "stats": _("{p} period  {[}/{]} earlier/later  {↑}/{↓} scroll  {←}/{→} other list  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
 }
+ANIM_FOOTER = _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {e} other effect  {V} back to the queue  {l} lyrics  {?} help  {q} quit")
 LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by hand  {u}/{d} scroll  {b} search  {?} help")
 HELP_GENERAL = [
     _("{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit"),
@@ -205,6 +211,7 @@ class UI:
         self.spec = Spectrum() if np is not None and shutil.which("ffmpeg") else None
         self.show_viz = True    # bars that follow the music, in the card (v key)
         self.viz, self.viz_at, self.viz_on_screen = None, 0.0, False
+        self.anim, self.anim_on, self.anim_on_screen = None, False, False  # animation in place of the queue (V)
         self.mode = "youtube" if not pl.manual else "playlists" if pl.stopped else "queue"
         self.scroll = {"queue": 0, "playlists": 0, "edit": 0, "add": 0, "search": 0, "youtube": 0,
                        "sync": 0, "album": 0}
@@ -403,6 +410,7 @@ class UI:
         h, w = scr.getmaxyx()
         self.hits = []
         self.img_want = []
+        self.anim_on_screen = False
         if h < 14 or w < 60:
             for n, line in enumerate((_("Window too small."),
                                       _("Make it at least"), _("60×14."))):
@@ -707,6 +715,8 @@ class UI:
         text = FOOTER.get(self.mode, "")
         if self.mode == "queue" and self.show_lyrics:
             text = LYRICS_FOOTER
+        elif self.mode == "queue" and self.anim_on:
+            text = ANIM_FOOTER
         self.put_help(h - 1, 1, text)
 
     def draw_help_overlay(self, h, w):
@@ -766,6 +776,9 @@ class UI:
 
     def body_queue(self, y, x, h, w):
         pl, P = self.pl, self.P
+        if self.anim_on and self.mode == "queue":
+            self.draw_anim(y, x, h, w)
+            return
         vis = self.visible()
         if pl.cursor not in vis and vis:
             pl.cursor = vis[0]
@@ -793,6 +806,27 @@ class UI:
                         self.col(P["dim"]))
         cur = vis.index(pl.cursor) if pl.cursor in vis else 0
         self.draw_rows(y + 2, x + 2, h - 3, iw, rows, cur, "queue")
+
+    def draw_anim(self, y, x, h, w):
+        """The animation that follows the music, in place of the queue (V key; e changes the effect)."""
+        pl, P, anim = self.pl, self.P, self.anim
+        self.box(y, x, h, w, _("Animation · {effect}", effect=anim.name),
+                 right=f"{anim.cur + 1}/{len(anim.effects)}")
+        iy, ix, ih, iw = y + 1, x + 2, h - 2, w - 4
+        if ih < 3 or iw < 10:
+            return
+        if pl.stopped:
+            self.center(iy + ih // 2, ix, iw, _("No song playing."), self.col(P["dim"]))
+            return
+        cur = pl.current()
+        self.spec.load(pl.songs[cur])
+        playing = not (pl.paused or pl.finished)
+        cover = self.cover_for(cur) if self.art_ok else None
+        if anim.draw(self, iy, ix, ih, iw, self.spec, pl.position(), playing, cover, rgb256):
+            self.anim_on_screen = True
+        else:
+            self.center(iy + ih // 2, ix, iw, _("reading the song…"), self.col(P["dim"]))
+            self.anim_on_screen = True  # redraws soon, to start as soon as it's read
 
     def visible(self):
         pl = self.pl
@@ -1540,8 +1574,8 @@ class UI:
     def tick(self):
         """Redraw interval: faster with lyrics on screen, so they follow the music."""
         lyrics = (self.mode == "queue" and self.show_lyrics) or self.mode == "sync"
-        if self.viz_on_screen:
-            return 40  # animated bars
+        if self.viz_on_screen or self.anim_on_screen:
+            return 40  # animated bars or animation
         return 80 if lyrics else 250
 
     def load_durations(self):
@@ -2285,6 +2319,7 @@ class UI:
             pl.cursor = pl.pos
         elif k == ord("/"):
             self.filter_typing = True
+            self.anim_on = False  # the filter is for the queue: show it
         elif k == 27:
             if self.filter:
                 self.filter = ""
@@ -2294,6 +2329,8 @@ class UI:
                 self.say(_("Marks cleared."))
             elif self.show_lyrics:
                 self.show_lyrics = False
+            elif self.anim_on:
+                self.anim_on = False
         elif k in (10, 13, curses.KEY_ENTER):
             pl.play_pos(pl.cursor)
         elif k in (ord("K"), ord("["), ord("J"), ord("]")):
@@ -2366,6 +2403,20 @@ class UI:
             else:
                 self.show_viz = not self.show_viz
                 self.say(_("Bars on.") if self.show_viz else _("Bars off."))
+        elif k in (ord("V"), ord("e"), ord("E")):
+            if not (self.spec and Visualizer):
+                self.say(_("The animations need ffmpeg and numpy (python-numpy)."))
+                return
+            if self.anim is None:
+                self.anim = Visualizer(curses.COLORS >= 256)
+            if k == ord("V"):
+                self.anim_on = not self.anim_on
+            elif self.anim_on:
+                self.anim.next(1 if k == ord("e") else -1)
+            else:
+                self.anim_on = True
+            if self.anim_on:
+                self.say(_("Animation: {effect} (e changes it, V goes back to the queue).", effect=self.anim.name))
         elif k == ord("t"):
             self.start_sync()
         elif k in (ord("("), ord(")")):

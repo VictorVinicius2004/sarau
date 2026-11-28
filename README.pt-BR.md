@@ -27,6 +27,8 @@ A escolha fica salva. Para voltar ao inglês, use `sarau --lang en`.
 - **Letras** do [LRCLIB](https://lrclib.net), em estilo karaokê quando a letra tem os tempos. Dá para
   escrever, ajustar o atraso e sincronizar à mão.
 - **Barras de áudio** que acompanham a música, dos graves aos agudos.
+- **Animações no lugar da fila** (`V`), que seguem a própria música: barras espelhadas, fogo, campo de estrelas,
+  bonequinhos dançando e um plasma nas cores da capa do álbum (`e` troca o efeito).
 - **Continua de onde parou.** O sarau lembra a ordem de cada fila (embaralhada também) e a música e o segundo
   em que você estava. Ao abrir de novo, essa fila está lá, pausada no mesmo momento, pronta para continuar. Voltar
   para uma fila com o sarau aberto também continua de onde ela parou (`-a` começa um embaralhamento novo).
@@ -73,10 +75,10 @@ quando o YouTube muda.
 | Programa | Para quê | Obrigatório? |
 |---|---|---|
 | **mpv** | tocar as músicas | sim |
-| **ffmpeg** (ffprobe) | duração das músicas e barras de áudio | não |
+| **ffmpeg** (ffprobe) | duração das músicas, barras de áudio e animações | não |
 | **yt-dlp** | baixar do YouTube | não |
 | **Pillow** | capas dos álbuns | não |
-| **numpy** | barras de áudio | não |
+| **numpy** | barras de áudio e animações | não |
 | **dbus-python** e **PyGObject** | teclas de mídia, botões do fone, controles da barra de tarefas e da tela de bloqueio | não |
 
 Sem um programa opcional, só o recurso que depende dele fica desligado.

@@ -620,5 +620,16 @@
  "the rest": "o resto",
  "interrupted": "interrompido",
  "Download of the missing songs": "Download das músicas que faltam",
- "To download the missing songs from YouTube, install yt-dlp ({hint}) and restore again.": "Para baixar do YouTube as músicas que faltam, instale o yt-dlp ({hint}) e restaure de novo."
+ "To download the missing songs from YouTube, install yt-dlp ({hint}) and restore again.": "Para baixar do YouTube as músicas que faltam, instale o yt-dlp ({hint}) e restaure de novo.",
+ "mirror": "espelhado",
+ "fire": "fogo",
+ "stars": "estrelas",
+ "dancers": "bonequinhos",
+ "plasma": "plasma",
+ "Animation · {effect}": "Animação · {effect}",
+ "reading the song…": "lendo a música…",
+ "The animations need ffmpeg and numpy (python-numpy).": "As animações precisam do ffmpeg e do numpy (python-numpy).",
+ "Animation: {effect} (e changes it, V goes back to the queue).": "Animação: {effect} (e troca, V volta para a fila).",
+ "{V} shows an animation that follows the music in place of the queue   {e}/{E} changes the effect": "{V} mostra uma animação que acompanha a música no lugar da fila   {e}/{E} troca o efeito",
+ "{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {e} other effect  {V} back to the queue  {l} lyrics  {?} help  {q} quit": "{espaço} pausar  {n}/{p} próx./ant.  {←}/{→} -/+5s  {e} outro efeito  {V} volta à fila  {l} letra  {?} ajuda  {q} sair"
 }

@@ -19,6 +19,8 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
 - **Lyrics** from [LRCLIB](https://lrclib.net), karaoke style when the lyrics have timing. You can write them,
   shift their timing and sync them by hand.
 - **Audio bars** that follow the music, from bass to treble.
+- **Animations in place of the queue** (`V`), following the song itself: mirrored bars, fire, a starfield,
+  little dancers and a plasma in the album cover's colors (`e` changes the effect).
 - **Picks up where you left off.** sarau remembers each queue's order (shuffled too) and the song and second
   you were at. When you open it again, that queue is there, paused at the same moment, ready to continue. Going
   back to a queue while sarau is open also continues where it stopped (`-a` starts a new shuffle instead).
@@ -65,10 +67,10 @@ official build to `~/.local/bin`. sarau itself keeps that build up to date when 
 | Program | What for | Required? |
 |---|---|---|
 | **mpv** | playing the songs | yes |
-| **ffmpeg** (ffprobe) | song durations and audio bars | no |
+| **ffmpeg** (ffprobe) | song durations, audio bars and animations | no |
 | **yt-dlp** | downloading from YouTube | no |
 | **Pillow** | album covers | no |
-| **numpy** | audio bars | no |
+| **numpy** | audio bars and animations | no |
 | **dbus-python** and **PyGObject** | media keys, headphone buttons, taskbar and lock screen controls | no |
 
 Without an optional program, only the feature that needs it is turned off.
