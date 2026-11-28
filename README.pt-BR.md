@@ -179,7 +179,8 @@ O `--restore` precisa de uma pasta de músicas padrão. Num computador novo, esc
 `sarau --music-dir PASTA`. Nada do que já existe é sobrescrito: músicas e letras que já estão lá ficam como estão,
 faixas com o mesmo nome ganham as músicas que faltam e as estatísticas são somadas sem repetir (restaurar o mesmo
 backup duas vezes não conta nada em dobro). Um backup sem as músicas só as encontra se elas estiverem na pasta
-com os mesmos nomes. Com o sarau aberto, restaure dentro dele com `:restore ARQUIVO`.
+com os mesmos nomes. Para as que não estão, o sarau oferece baixá-las do YouTube (pelo yt-dlp): cada uma vai para o
+caminho que tinha, em `.mp3`, e volta para as suas faixas, no mesmo lugar, com banda, álbum e letra. Com o sarau aberto, restaure dentro dele com `:restore ARQUIVO`.
 
 ### Comandos dentro do sarau
 

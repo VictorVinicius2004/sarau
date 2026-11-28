@@ -173,6 +173,8 @@ stopped, the lyrics and the covers. With `--with-songs`, it also has the music f
 Nothing that's already there is overwritten: songs and lyrics that already exist stay as they are, playlists with
 the same name get the missing songs, and the stats are merged (restoring the same backup twice doesn't count
 anything twice). A backup without the songs only finds them if they're in the folder with the same names.
+For the ones that aren't, sarau offers to download them from YouTube (with yt-dlp): each one goes to the path it
+had, as `.mp3`, and goes back into its playlists, in the same place, with its artist, album and lyrics.
 With sarau open, restore inside it with `:restore FILE`.
 
 ### Commands inside sarau

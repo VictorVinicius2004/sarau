@@ -5,6 +5,7 @@
   :import FILE                 downloads the missing songs (in the Download queue) and fills in the playlists
   :backup [FILE] [--with-songs]
   :restore FILE                into the open music folder; what is open is merged, nothing is overwritten
+                               (then offers to download from YouTube the songs that are not in the folder)
   :lang CODE                   the language for the next time sarau opens ("list" shows the installed ones)
   :help
 
@@ -17,7 +18,7 @@ import shlex
 import shutil
 import threading
 
-from .backup import default_name, make_backup, restore
+from .backup import default_name, download_question, fetch_missing, make_backup, restore
 from .config import load_config, save_config
 from .i18n import _, _n, available_langs, is_yes, LANG, match_lang
 from .library import Failed, install_hint, safe_filename, short_path
@@ -95,8 +96,8 @@ def background(ui, label, work):
             lines = [str(e)]
         except Exception as e:  # disk full, no permission…
             lines = [_("{task} failed: {err}", task=label, err=getattr(e, "strerror", None) or e)]
-        ui.task = None
         ui.show_report(label, lines)
+        ui.task = None  # after the report, so a question the command left (ui.ask) comes with its result on screen
     threading.Thread(target=go, daemon=True).start()
 
 
@@ -153,7 +154,18 @@ def cmd_restore(ui, words):
     if not os.path.isfile(path):
         raise Failed(_("{file} does not exist.", file=short_path(path)))
     pl = ui.pl
-    background(ui, _("Restore"), lambda progress: restore(path, pl.folder, progress, live=pl))
+
+    def work(progress):
+        lines, pending = restore(path, pl.folder, progress, live=pl)
+        if pending and shutil.which("yt-dlp"):  # asked once the restore is done (ui.ask waits for the task)
+            ui.ask(download_question(pending), lambda: background(
+                ui, _("Download of the missing songs"),
+                lambda progress: fetch_missing(pl.folder, pending, progress, live=pl)))
+        elif pending:
+            lines.append(_("To download the missing songs from YouTube, install yt-dlp ({hint}) and restore again.",
+                           hint=install_hint("yt-dlp")))
+        return lines
+    background(ui, _("Restore"), work)
 
 
 def cmd_lang(ui, words):

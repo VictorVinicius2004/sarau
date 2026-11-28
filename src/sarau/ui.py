@@ -243,9 +243,23 @@ class UI:
         self.yt_fix, self.yt_fix_state = None, "ask"
         self.task = None        # command running in the background (: commands): {"label", "progress"}
         self.report = None      # (title, lines) of a finished command, shown until a key is pressed
+        self.question = None    # (question, what to do on yes) asked by a background command, see ask()
 
     def say(self, text):
         self.msg, self.msg_t = text, time.time()
+
+    def ask(self, question, on_yes):
+        """A yes/no question from a background command: asked on the bottom line once no command is running."""
+        self.question = (question, on_yes)
+
+    def ask_question(self):
+        question, on_yes = self.question
+        self.question = None
+        if is_yes(self.prompt(question)):
+            try:
+                on_yes()
+            except commands.Failed as e:
+                self.say(str(e))
 
     def show_report(self, title, lines):
         """Shows the result of a command in a window (any key closes it); a single line that fits goes to the bottom."""
@@ -1448,6 +1462,9 @@ class UI:
             self.draw()
             if self.yt_fix and self.yt_fix_state == "ask" and not self.help_open:
                 self.ask_yt_fix()
+                continue
+            if self.question and not self.task and not self.help_open:
+                self.ask_question()
                 continue
             try:
                 ch = self.scr.get_wch()

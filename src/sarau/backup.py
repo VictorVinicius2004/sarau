@@ -10,22 +10,28 @@ The file is a tar archive with:
   musicas/...     the music files themselves (only with --with-songs)
 
 Restoring merges with what's already there (nothing is overwritten): it goes into the default
-music folder, which has to be chosen first (sarau --music-dir FOLDER)."""
+music folder, which has to be chosen first (sarau --music-dir FOLDER). The songs of the backup that are not in
+the folder (a backup without --with-songs) can then be downloaded from YouTube, each one to the path it had, so
+its playlists, artist/album and lyrics find it again."""
 
 import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tarfile
+import tempfile
 import time
 
 from .config import EXTS, load_config, save_config, STATE_DIR
 from .covers import COVER_DIR
-from .i18n import _, _n
-from .library import Failed, find_songs, other_instance, saved_music_dir, session_file, short_path, state_file
+from .i18n import _, _n, is_yes
+from .library import (Failed, find_songs, install_hint, other_instance, saved_music_dir, session_file, short_path,
+                      state_file)
 from .lyrics import lyrics_path
 from .stats import STATS_FILE, Stats
+from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
 
 FORMAT = 1
 
@@ -162,16 +168,31 @@ def write_new(tar, member, dest):
     return True
 
 
+def merge_list(mine, theirs):
+    """mine, plus what only theirs has, each one right after the song that comes before it in theirs
+    (with nothing in common, they go at the end)."""
+    have, seen, after, anchor = set(mine), set(), {}, None
+    for r in theirs:
+        if r in have:
+            anchor = r
+        elif r not in seen:
+            seen.add(r)
+            after.setdefault(anchor, []).append(r)
+    if not have.intersection(theirs):
+        return list(mine) + after.get(None, [])
+    out = list(after.pop(None, []))
+    for r in mine:
+        out.append(r)
+        out += after.pop(r, [])
+    return out
+
+
 def merge_state(mine, theirs, folder):
     """What's already here wins; the backup fills in what's missing."""
-    order = list(mine.get("order", []))
-    seen = set(order)
-    order += [r for r in theirs.get("order", []) if r not in seen]
+    order = merge_list(mine.get("order", []), theirs.get("order", []))
     lists = {k: list(v) for k, v in mine.get("playlists", {}).items()}
     for name, items in theirs.get("playlists", {}).items():
-        lst = lists.setdefault(name, [])
-        have = set(lst)
-        lst += [r for r in items if r not in have]
+        lists[name] = merge_list(lists.get(name, []), items)
     meta = dict(theirs.get("meta", {}))
     for r, m in mine.get("meta", {}).items():
         if m.get("src") != "none" or r not in meta:  # songs not identified here take the backup's artist/album
@@ -246,14 +267,123 @@ def run_restore(path):
         sys.exit(_("sarau is open on this folder. Restore inside it, with :restore FILE "
                    "(or close it before restoring here)."))
     try:
-        lines = restore(path, folder, tty_progress)
+        lines, pending = restore(path, folder, tty_progress)
     except Failed as e:
         sys.exit(str(e))
     print("\n".join(lines))
+    if not pending or not sys.stdin.isatty():
+        return
+    if not shutil.which("yt-dlp"):
+        print(_("To download the missing songs from YouTube, install yt-dlp ({hint}) and restore again.",
+                hint=install_hint("yt-dlp")))
+        return
+    try:
+        ans = input(download_question(pending))
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return
+    if is_yes(ans):
+        print("\n".join(fetch_missing(folder, pending, tty_progress)))
+
+
+def download_question(pending):
+    n = len(pending["missing"])
+    return _n("Download the {n} missing song from YouTube? (y/n): ",
+              "Download the {n} missing songs from YouTube? (y/n): ", n)
+
+
+def song_title(rel):
+    """Song name from the file name, like the player does ("Artist - Album - Song" -> "Song")."""
+    stem = os.path.splitext(os.path.basename(rel))[0]
+    parts = stem.split(" - ")
+    return " - ".join(parts[2:]) if len(parts) >= 3 else stem
+
+
+def free_path(folder, rel):
+    """rel with .mp3 (what is downloaded), or "name (2).mp3"… if that one is taken."""
+    stem = os.path.splitext(rel)[0]
+    new, n = stem + ".mp3", 2
+    while os.path.lexists(os.path.join(folder, new)):
+        new, n = f"{stem} ({n}).mp3", n + 1
+    return new
+
+
+def renamed_state(data, renamed):
+    """The state with each song's path changed according to renamed."""
+    r = lambda rel: renamed.get(rel, rel)
+    return dict(data, order=[r(x) for x in data.get("order", [])],
+                playlists={k: [r(x) for x in v] for k, v in data.get("playlists", {}).items()},
+                meta={r(k): v for k, v in data.get("meta", {}).items()})
+
+
+def fetch_missing(folder, pending, progress=lambda text: None, live=None):
+    """Downloads from YouTube the backup's songs that are not in the folder, each one to the path it had in the
+    backup (as .mp3), and puts them back in the backup's order and playlists. Returns the lines saying what happened."""
+    theirs, missing = pending["theirs"], pending["missing"]
+    meta = theirs.get("meta", {})
+    renamed, got, failed, outdated = {}, 0, [], False
+    try:
+        for n, rel in enumerate(missing, 1):
+            m = meta.get(rel) or {}
+            title, artist = m.get("title") or song_title(rel), m.get("artist")
+            label = " - ".join(p for p in (artist, title) if p)
+            item = {"id": "backup:" + rel, "url": None, "name": title, "mbtitle": title, "dur": None,
+                    "search": " ".join(p for p in (artist, title) if p), "title": None, "channel": None}
+            tmp = tempfile.mkdtemp(prefix="sarau-dl-")
+            try:
+                dest, _hint = yt_download(item, tmp, tmp,
+                                          lambda txt: progress(f"[{n}/{len(missing)}] {label} — {txt}"))
+                new = free_path(folder, rel)
+                os.makedirs(os.path.dirname(os.path.join(folder, new)), exist_ok=True)
+                shutil.move(dest, os.path.join(folder, new))
+                if new != rel:
+                    renamed[rel] = new
+                got += 1
+            except Exception as err:  # not found, network, yt-dlp…
+                failed.append((label, str(err)))
+                outdated = outdated or (isinstance(err, YtDlpError) and not YT_NOT_OUTDATED.search(str(err)))
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+    except KeyboardInterrupt:
+        failed.append((_("the rest"), _("interrupted")))
+    finally:
+        progress(None)
+    if got:
+        with live.lock if live else contextlib.nullcontext():
+            if live:  # what is in memory goes to disk first, to be merged too
+                live.save()
+                live.save_session()
+            mine = renamed_state(read_json(state_file(folder)), renamed)
+            merged = merge_state(mine, renamed_state(theirs, renamed), folder)
+            with open(state_file(folder) + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(merged, f, ensure_ascii=False, indent=1)
+            os.replace(state_file(folder) + ".tmp", state_file(folder))
+            sess = read_json(session_file(folder))
+            if renamed and sess.get("queues"):
+                for q in sess["queues"].values():
+                    q["order"] = [renamed.get(r, r) for r in q.get("order", [])]
+                    q["song"] = renamed.get(q.get("song"), q.get("song"))
+                with open(session_file(folder) + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(sess, f, ensure_ascii=False, indent=1)
+                os.replace(session_file(folder) + ".tmp", session_file(folder))
+            if live:
+                live.reload()
+    lines = [_n("{got} of {n} missing song downloaded, back in its playlists.",
+                "{got} of {n} missing songs downloaded, back in their playlists.", len(missing),
+                got=got)]
+    if failed:
+        lines.append(_("Could not download:"))
+        lines += [f"  {label}  ({err})" for label, err in failed]
+    if outdated:
+        cmd = ytdlp_update_cmd()
+        lines.append(_("yt-dlp may be outdated; update it with: {cmd}",
+                       cmd=" ".join(cmd) if cmd else install_hint("yt-dlp")))
+    return lines
 
 
 def restore(path, folder, progress=lambda text: None, live=None):
-    """Restores the backup into folder. Returns the lines saying what was restored.
+    """Restores the backup into folder. Returns (the lines saying what was restored, pending), pending being
+    what fetch_missing needs to download the backup's songs that are not in the folder (None if there are none).
     live is the Player of the sarau that is open on folder: what it has in memory is saved first and the
     restored playlists, stats and queues go straight into it (otherwise it would overwrite them when saving)."""
     path = os.path.expanduser(path)
@@ -316,7 +446,7 @@ def restore(path, folder, progress=lambda text: None, live=None):
         except OSError:
             pass
     have = {os.path.relpath(p, folder) for p in find_songs(folder)}
-    missing = sum(1 for r in theirs.get("order", []) if r not in have)
+    missing = list(dict.fromkeys(r for r in theirs.get("order", []) if r not in have))
     parts = [text for k, text in (
         (got["songs"], _n("{n} song", "{n} songs", got["songs"])),
         (new_lists, _n("{n} playlist", "{n} playlists", new_lists)),
@@ -330,11 +460,12 @@ def restore(path, folder, progress=lambda text: None, live=None):
         lines.append(_n("{n} song was already in the folder and was kept as it was.",
                         "{n} songs were already in the folder and were kept as they were.", got["songs_had"]))
     if missing:
+        missing_n = len(missing)
         lines.append(_n("{n} song from the backup is not in the folder (the backup has no music files: copy them into "
                         "the folder with the same names, or make the backup with --with-songs).",
                         "{n} songs from the backup are not in the folder (the backup has no music files: copy them into "
-                        "the folder with the same names, or make the backup with --with-songs).", missing)
+                        "the folder with the same names, or make the backup with --with-songs).", missing_n)
                         if not total else
                         _n("{n} song from the backup is not in the folder.", "{n} songs from the backup are not in the folder.",
-                           missing))
-    return lines
+                           missing_n))
+    return lines, ({"theirs": theirs, "missing": missing} if missing else None)

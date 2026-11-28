@@ -607,5 +607,18 @@
  "{:} commands without closing sarau: export, import, backup, restore, lang   ({:}help lists them)": "{:} comandos sem fechar o sarau: export, import, backup, restore, lang   ({:}help lista todos)",
  "“{task}” is still running and will stop halfway. Quit anyway? (y/n): ": "“{task}” ainda está em andamento e vai parar no meio. Sair mesmo? (s/n): ",
  "{file} already exists. Replace it? (y/n): ": "{file} já existe. Substituir? (s/n): ",
- "Cancelled: {file} stays as it was.": "Cancelado: {file} ficou como estava."
+ "Cancelled: {file} stays as it was.": "Cancelado: {file} ficou como estava.",
+ "Download the {n} missing song from YouTube? (y/n): ": [
+  "Baixar do YouTube a {n} música que falta? (s/n): ",
+  "Baixar do YouTube as {n} músicas que faltam? (s/n): "
+ ],
+ "{got} of {n} missing song downloaded, back in its playlists.": [
+  "{got} de {n} música que faltava baixada, de volta nas suas faixas.",
+  "{got} de {n} músicas que faltavam baixadas, de volta nas suas faixas."
+ ],
+ "Could not download:": "Não deu para baixar:",
+ "the rest": "o resto",
+ "interrupted": "interrompido",
+ "Download of the missing songs": "Download das músicas que faltam",
+ "To download the missing songs from YouTube, install yt-dlp ({hint}) and restore again.": "Para baixar do YouTube as músicas que faltam, instale o yt-dlp ({hint}) e restaure de novo."
 }
