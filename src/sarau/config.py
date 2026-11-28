@@ -1,18 +1,18 @@
-"""Pastas e arquivo de configuração do sarau, e constantes usadas em todo o programa."""
+"""sarau's folders and config file, and constants used throughout the program."""
 
 import json
 import os
 
-# Onde está o comando sarau. Instalado, ele é um zipapp (um arquivo .zip executável com este pacote dentro);
-# num clone do git, é o arquivo "sarau" na raiz, que roda o código de src/.
-_TOP = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))  # o zipapp, ou a pasta src/
+# Where the sarau command is. Installed, it's a zipapp (an executable .zip file with this package inside);
+# in a git clone, it's the "sarau" file at the root, which runs the code in src/.
+_TOP = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))  # the zipapp, or the src/ folder
 PROGRAM = _TOP if os.path.isfile(_TOP) else os.path.join(os.path.dirname(_TOP), "sarau")
-PROGRAM_DIR = os.path.dirname(PROGRAM)  # onde fica a pasta lang/ de um clone
+PROGRAM_DIR = os.path.dirname(PROGRAM)  # where a clone's lang/ folder is
 
 
 def migrate_old_name():
-    """O programa se chamava "tocar": na primeira vez, as pastas de dados e de configuração antigas
-    passam a ter o nome novo (as faixas, letras, capas e escolhas continuam valendo)."""
+    """The program used to be called "tocar": the first time, the old data and config folders
+    get the new name (playlists, lyrics, covers and settings keep working)."""
     for base in (os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
                  os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")):
         old, new = os.path.join(base, "tocar"), os.path.join(base, "sarau")
@@ -41,6 +41,6 @@ def save_config(cfg):
         json.dump(cfg, f, ensure_ascii=False, indent=1)
 
 
-UTF8 = {"text": True, "encoding": "utf-8", "errors": "replace"}  # saída de programas, qualquer que seja o locale
+UTF8 = {"text": True, "encoding": "utf-8", "errors": "replace"}  # output of programs, whatever the locale
 EXTS = {".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wma", ".webm", ".mka"}
 STATE_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "sarau")

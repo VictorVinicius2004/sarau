@@ -1,4 +1,4 @@
-"""Capas de álbum (Cover Art Archive) e o desenho delas no terminal (protocolo do kitty)."""
+"""Album covers (Cover Art Archive) and drawing them in the terminal (kitty protocol)."""
 
 import base64
 import fcntl
@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-try:  # para desenhar a capa do álbum no terminal (opcional)
+try:  # to draw the album cover in the terminal (optional)
     from PIL import Image
 except ImportError:
     Image = None
@@ -22,7 +22,7 @@ from .meta import http_get, norm
 from .musicbrainz import mb_search
 
 
-# --- capas de álbum (Cover Art Archive, ligado ao MusicBrainz) ---
+# --- album covers (Cover Art Archive, linked to MusicBrainz) ---
 COVER_DIR = os.path.join(STATE_DIR, "capas")
 
 
@@ -30,11 +30,11 @@ def cover_path(artist, album):
     return os.path.join(COVER_DIR, f"{norm(artist)}-{norm(album)}.jpg")
 
 
-COVER_PX = 500  # tamanho da capa baixada (as de 250 px ficavam serrilhadas quando ampliadas)
+COVER_PX = 500  # size of the downloaded cover (the 250 px ones looked jagged when scaled up)
 
 
 def cover_small(path):
-    """A capa é uma das antigas, de baixa resolução, que ainda não tentou trocar pela maior?"""
+    """Is the cover one of the old low-resolution ones that hasn't tried to be replaced by the larger one yet?"""
     if os.path.exists(path + ".hd"):
         return False
     try:
@@ -45,14 +45,14 @@ def cover_small(path):
 
 
 def fetch_cover(artist, album, rgid=None, upgrade=False):
-    """Baixa a capa (uma vez) e devolve o caminho, ou None se o álbum não tem capa.
-    Com upgrade=True troca uma capa antiga pequena pela versão maior (mantém a antiga se falhar)."""
+    """Downloads the cover (once) and returns its path, or None if the album has no cover.
+    With upgrade=True, replaces an old small cover with the larger version (keeps the old one if it fails)."""
     path = cover_path(artist, album)
     if not upgrade and os.path.exists(path):
         return path
     miss = path + ".sem-capa"
     if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < 7 * 86400:
-        return None  # já tentou nesta semana
+        return None  # already tried this week
     os.makedirs(COVER_DIR, exist_ok=True)
     if not rgid:
         q = lambda s: s.replace('"', "").replace("’", "'")
@@ -74,7 +74,7 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
             if upgrade:
                 open(path + ".hd", "w").close()
             return path
-    if upgrade:  # não há versão maior: fica com a que tem e não tenta de novo
+    if upgrade:  # there's no larger version: keep the current one and don't try again
         open(path + ".hd", "w").close()
         return path
     open(miss, "w").close()
@@ -82,20 +82,20 @@ def fetch_cover(artist, album, rgid=None, upgrade=False):
 
 
 def graphics_supported():
-    """O terminal mostra imagens de verdade (protocolo gráfico do kitty)?
-    SARAU_IMAGENS=1 força ligado e SARAU_IMAGENS=0 força desligado (TOCAR_IMAGENS, o nome antigo, também vale)."""
+    """Does the terminal show real images (kitty graphics protocol)?
+    SARAU_IMAGENS=1 forces it on and SARAU_IMAGENS=0 forces it off (TOCAR_IMAGENS, the old name, also works)."""
     force = os.environ.get("SARAU_IMAGENS") or os.environ.get("TOCAR_IMAGENS")
     if force in ("0", "1"):
         return force == "1"
     if os.environ.get("TMUX") or os.environ.get("STY") or os.environ.get("TERM", "").startswith(("screen", "tmux")):
-        return False  # tmux/screen não repassam as imagens
+        return False  # tmux/screen don't pass the images through
     return bool(os.environ.get("KONSOLE_VERSION") or os.environ.get("KITTY_WINDOW_ID")
                 or os.environ.get("TERM") == "xterm-kitty"
                 or os.environ.get("TERM_PROGRAM") in ("WezTerm", "ghostty"))
 
 
 def cell_pixels():
-    """Tamanho de uma célula do terminal em pixels (largura, altura), ou None se ele não informa."""
+    """Size of a terminal cell in pixels (width, height), or None if the terminal doesn't report it."""
     try:
         r, c, xp, yp = struct.unpack("HHHH", fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, b"\0" * 8))
     except OSError:
@@ -104,10 +104,10 @@ def cell_pixels():
 
 
 def kitty_image(path, cols, rows, cell=None):
-    """Sequência que desenha a imagem na posição do cursor, ocupando cols×rows células.
-    A imagem já vai no tamanho exato em pixels (redimensionada com suavização): se o terminal
-    tivesse que ampliá-la sozinho, ela ficaria serrilhada.
-    Restaura o cursor salvo antes (com ESC 7), para o curses não se perder."""
+    """Sequence that draws the image at the cursor position, taking up cols×rows cells.
+    The image is sent at the exact size in pixels (resized with smoothing): if the terminal
+    had to scale it up by itself, it would look jagged.
+    Restores the cursor saved before (with ESC 7), so curses doesn't get lost."""
     cw, ch = cell or (10, 20)
     im = Image.open(path).convert("RGB").resize((round(cols * cw), round(rows * ch)), Image.LANCZOS)
     buf = io.BytesIO()
@@ -122,4 +122,4 @@ def kitty_image(path, cols, rows, cell=None):
     return "".join(out)
 
 
-KITTY_CLEAR = "\033_Ga=d,d=A,q=2\033\\"  # apaga todas as imagens da tela
+KITTY_CLEAR = "\033_Ga=d,d=A,q=2\033\\"  # clears all images from the screen

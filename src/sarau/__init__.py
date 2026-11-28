@@ -1,1 +1,1 @@
-"""sarau — tocador de música no terminal."""
+"""sarau — terminal music player."""

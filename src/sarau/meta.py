@@ -1,4 +1,4 @@
-"""Metadados das músicas (ffprobe) e utilidades de rede compartilhadas."""
+"""Song metadata (ffprobe) and shared network helpers."""
 
 import json
 import os
@@ -19,19 +19,19 @@ _meta_cache = {}
 
 
 def clean_title(t):
-    """Tira '(2009 Remaster)', '(Original)', '(Live)' etc. do nome."""
+    """Removes '(2009 Remaster)', '(Original)', '(Live)' etc. from the name."""
     return re.sub(r"\s*[\(\[][^)\]]*(remaster|original|live|version|edit|mix|mono|stereo|\d{4})[^)\]]*[\)\]]",
                   "", t, flags=re.I).strip()
 
 
 def norm(s):
-    """Só letras e números, sem acentos: 'Legião Urbana' -> 'legiaourbana'."""
+    """Only letters and digits, without accents: 'Legião Urbana' -> 'legiaourbana'."""
     s = unicodedata.normalize("NFKD", clean_title(s or "").lower())
     return re.sub(r"[^a-z0-9]", "", "".join(c for c in s if not unicodedata.combining(c)))
 
 
 def song_meta(path):
-    """(título, artista, álbum, duração) pelas tags do arquivo; sem tags, título = nome do arquivo."""
+    """(title, artist, album, duration) from the file's tags; without tags, title = file name."""
     if path in _meta_cache:
         return _meta_cache[path]
     title, artist, album, dur = None, None, None, 0.0

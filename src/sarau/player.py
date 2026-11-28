@@ -1,4 +1,4 @@
-"""Tocador: o mpv, a fila e o espectro."""
+"""Player: mpv, the queue and the spectrum."""
 
 import json
 import os
@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 
-try:  # para as barras que acompanham a música (opcional)
+try:  # for the bars that follow the music (optional)
     import numpy as np
 except ImportError:
     np = None
@@ -19,20 +19,20 @@ except ImportError:
 from .config import STATE_DIR
 from .i18n import _, _n
 from .library import load_state, move_to_trash, safe_filename, save_state
-from .meta import _meta_cache, norm
+from .meta import _meta_cache, norm, song_meta
 from .lyrics import lyrics_path
 from .musicbrainz import identify
 from .stats import MAX_STEP, Stats
 
 
-REPEAT_MODES = ["desligado", "fila", "música"]  # valores internos (salvos); o texto na tela é REPEAT_LABELS
+REPEAT_MODES = ["desligado", "fila", "música"]  # internal (saved) values; the text on screen is REPEAT_LABELS
 REPEAT_LABELS = [_("off"), _("queue"), _("song")]
 ALL = _("All songs")
 
 
 class Spectrum:
-    """Barras do analisador: o ffmpeg lê o som da música (mono, qualidade reduzida) e, para cada
-    instante, a FFT separa a intensidade dos graves aos agudos. Não depende da saída de áudio."""
+    """Analyzer bars: ffmpeg reads the song's audio (mono, reduced quality) and, for each
+    instant, the FFT splits the intensity from bass to treble. Doesn't depend on the audio output."""
     RATE, WIN = 11025, 1024
 
     def __init__(self):
@@ -43,7 +43,7 @@ class Spectrum:
         self.layouts = {}
 
     def load(self, path):
-        """Começa a ler a música em segundo plano (uma vez por música)."""
+        """Starts reading the song in the background (once per song)."""
         if path != self.path:
             self.path, self.pcm = path, None
             threading.Thread(target=self.decode, args=(path,), daemon=True).start()
@@ -57,21 +57,21 @@ class Spectrum:
         pcm = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
         if len(pcm) < self.WIN * 4:
             return
-        # sensibilidade automática: o topo das barras é o volume forte desta música
+        # automatic sensitivity: the top of the bars is this song's loud volume
         sample = [self.levels(pcm, t, 16) for t in np.linspace(self.WIN, len(pcm) - self.WIN, 120).astype(int)]
         top = float(np.percentile(sample, 97)) + 2
         if self.path == path:
             self.pcm, self.top = pcm, top
 
     def layout(self, n):
-        """Faixas de frequência espaçadas como o ouvido percebe (40 Hz a 5 kHz)."""
+        """Frequency bands spaced the way the ear perceives them (40 Hz to 5 kHz)."""
         if n not in self.layouts:
             edges = np.geomspace(40, 5000, n + 1)
             idx = []
             for a, b in zip(edges, edges[1:]):
                 i = max(1, int(np.searchsorted(self.freqs, a)))
                 idx.append((i, max(i + 1, int(np.searchsorted(self.freqs, b)))))
-            tilt = 3 * np.log2(np.sqrt(edges[:-1] * edges[1:]) / 200)  # agudos têm menos energia
+            tilt = 3 * np.log2(np.sqrt(edges[:-1] * edges[1:]) / 200)  # treble has less energy
             self.layouts[n] = (idx, tilt)
         return self.layouts[n]
 
@@ -81,7 +81,7 @@ class Spectrum:
         return 20 * np.log10(np.array([mag[a:b].max() for a, b in idx]) + 1e-9) + tilt
 
     def bands(self, t, n):
-        """Altura de cada barra (0 a 1) no instante t, ou None se ainda não leu a música."""
+        """Height of each bar (0 to 1) at instant t, or None if the song hasn't been read yet."""
         pcm = self.pcm
         if pcm is None:
             return None
@@ -89,7 +89,7 @@ class Spectrum:
         if start < 0 or start + self.WIN > len(pcm):
             return np.zeros(n)
         v = np.clip((self.levels(pcm, start, n) - (self.top - 30)) / 30, 0, 1)
-        return v * v  # curva: o som médio fica no meio e só os picos chegam ao topo
+        return v * v  # curve: average sound sits in the middle and only the peaks reach the top
 
 
 class Mpv:
@@ -146,7 +146,7 @@ class Mpv:
 
 
 class NullMpv:
-    """No lugar do mpv quando o sarau roda sem tocar nada (--export / --import)."""
+    """Stands in for mpv when sarau runs without playing anything (--export / --import)."""
     def cmd(self, *args):
         pass
 
@@ -154,28 +154,33 @@ class NullMpv:
         pass
 
 
+def probe_later(path):
+    """Reads the song's tags and duration (ffprobe) in the background, leaving them in the cache."""
+    threading.Thread(target=song_meta, args=(path,), daemon=True).start()
+
+
 class Player:
     def __init__(self, folder, songs, shuffle, faixa=None, banda=None, album=None, headless=False, idle=False):
         self.folder = folder
         self.songs = songs
         self.manual, self.lists, self.meta = load_state(folder, songs)
-        self.active = faixa if faixa in self.lists else None  # faixa sua ativa (None = nenhuma)
-        self.view = None        # ("banda", chave) ou ("album", chave) quando tocando uma banda/álbum
-        self.view_cache = {}    # ordem de cada banda/álbum nesta sessão
-        self.ident = None       # progresso da identificação de banda/álbum
-        self.notices = []       # mensagens para a interface mostrar
-        self.hints = {}         # dicas do YouTube (banda/álbum) para músicas baixadas
-        self.deleted = set()    # músicas excluídas nesta sessão (foram para a lixeira)
-        self.meta_ver = 0       # muda sempre que banda/álbum/nome de alguma música muda
+        self.active = faixa if faixa in self.lists else None  # your active playlist (None = none)
+        self.view = None        # ("banda", key) or ("album", key) when playing an artist/album
+        self.view_cache = {}    # order of each artist/album in this session
+        self.ident = None       # progress of the artist/album identification
+        self.notices = []       # messages for the interface to show
+        self.hints = {}         # YouTube hints (artist/album) for downloaded songs
+        self.deleted = set()    # songs deleted in this session (they went to the trash)
+        self.meta_ver = 0       # changes whenever any song's artist/album/name changes
         self.lock = threading.RLock()
         if not headless:
-            self.rename_all()  # músicas já identificadas ganham banda e álbum no nome do arquivo
+            self.rename_all()  # songs already identified get the artist and album in the file name
         if banda or album:
             kind, text = ("banda", banda) if banda else ("album", album)
             groups = self.bands() if kind == "banda" else self.albums()
             want = norm(text)
             hits = [g for g in groups if want in norm(g["name"])]
-            # prefere nome igual, depois o que começa com o texto, depois o que contém
+            # prefers an exact name, then one that starts with the text, then one that contains it
             hits.sort(key=lambda g: (norm(g["name"]) != want, not norm(g["name"]).startswith(want)))
             match = hits[0] if hits else None
             if not match:
@@ -183,24 +188,24 @@ class Player:
                           _("Album '{text}' not found", text=text))
                          + _(" (have the songs been identified? open sarau once without options)."))
             self.view = (kind, match["key"])
-        self.order = list(self.base())  # fila atual: índices em self.songs
+        self.order = list(self.base())  # current queue: indices into self.songs
         self.pos = 0
         self.cursor = 0
         self.shuffle = False
-        self.repeat = 1                 # começa repetindo a fila
+        self.repeat = 1                 # starts repeating the queue
         self.paused = False
         self.time = 0.0
         self.duration = 0.0
         self.volume = 100
         self.finished = False
-        self.stopped = False    # abriu sem tocar nada (até escolher uma música ou faixa)
-        self.stats = Stats()    # tempo ouvido e mais ouvidas
+        self.stopped = False    # opened without playing anything (until a song or playlist is chosen)
+        self.stats = Stats()    # time listened and most listened
         self.mpv = NullMpv() if headless else Mpv(self.on_event)
         if headless:
             return
         for n, prop in enumerate(("time-pos", "duration", "pause", "volume"), 1):
             self.mpv.cmd("observe_property", n, prop)
-        if shuffle:  # ao abrir, embaralha a fila inteira (inclusive a primeira música)
+        if shuffle:  # on start, shuffles the whole queue (including the first song)
             random.shuffle(self.order)
             self.shuffle = True
         if idle or not self.order:
@@ -208,10 +213,10 @@ class Player:
         else:
             self.play_pos(0)
         todo = [i for i in range(len(songs)) if i not in self.meta]
-        if todo:  # músicas novas: identifica banda/álbum em segundo plano
+        if todo:  # new songs: identify artist/album in the background
             self.start_identify(todo)
 
-    # --- eventos do mpv ---
+    # --- mpv events ---
     def on_event(self, ev):
         with self.lock:
             name = ev.get("event")
@@ -232,19 +237,19 @@ class Player:
                 self.advance(auto=True)
 
     def count_listened(self, step):
-        """A posição andou step segundos: soma às estatísticas (pulos com seek não contam)."""
+        """The position moved step seconds: adds it to the stats (jumps with seek don't count)."""
         cur = self.current()
         if self.paused or self.stopped or self.finished or cur is None or not 0 < step <= MAX_STEP:
             return
         self.stats.add(step, self.name(cur), self.artist(cur), self.album(cur), self.duration)
 
-    # --- reprodução ---
+    # --- playback ---
     def current(self):
-        """Música da posição atual da fila (None com a fila vazia)."""
+        """Song at the current queue position (None with an empty queue)."""
         return self.order[self.pos] if 0 <= self.pos < len(self.order) else None
 
     def stop(self):
-        """Fila vazia (nenhuma música na pasta, ou a última foi excluída): nada tocando."""
+        """Empty queue (no songs in the folder, or the last one was deleted): nothing playing."""
         self.pos = self.cursor = 0
         self.stopped, self.finished = True, False
         self.time = self.duration = 0.0
@@ -263,7 +268,7 @@ class Player:
             self.mpv.cmd("set_property", "pause", False)
 
     def toggle_pause(self):
-        """Espaço: pausa/continua; se nada tocou ainda, toca a música selecionada na fila."""
+        """Space: pause/resume; if nothing has played yet, plays the song selected in the queue."""
         with self.lock:
             if self.stopped:
                 return self.play_pos(self.cursor if 0 <= self.cursor < len(self.order) else 0)
@@ -280,13 +285,13 @@ class Player:
                 if REPEAT_MODES[self.repeat] == "desligado" and auto:
                     self.finished = True
                     return
-                if self.shuffle:  # nova rodada embaralhada
+                if self.shuffle:  # new shuffled round
                     random.shuffle(self.order)
                 nxt = 0
             self.play_pos(nxt)
 
     def position(self):
-        """Posição atual com precisão: entre um aviso do mpv e outro, soma o tempo que passou."""
+        """Precise current position: between one mpv update and the next, adds the time that has passed."""
         if self.paused or self.finished or self.stopped or not self.duration:
             return self.time
         return self.time + min(1.0, time.monotonic() - getattr(self, "time_wall", time.monotonic()))
@@ -302,9 +307,9 @@ class Player:
             else:
                 self.play_pos((self.pos - 1) % len(self.order))
 
-    # --- ordem da fila ---
+    # --- queue order ---
     def base(self):
-        """Ordem da faixa ativa, da banda/álbum, ou de todas as músicas."""
+        """Order of the active playlist, of the artist/album, or of all songs."""
         if self.view:
             if self.view not in self.view_cache:
                 self.view_cache[self.view] = self.view_songs(self.view)
@@ -312,7 +317,7 @@ class Player:
         return self.manual if self.active is None else self.lists[self.active]
 
     def set_base(self, order):
-        if self.view:  # ordem de banda/álbum vale só nesta sessão
+        if self.view:  # artist/album order only lasts for this session
             self.view_cache[self.view] = order
             return
         if self.active is None:
@@ -361,10 +366,10 @@ class Player:
             elif self.pos == b:
                 self.pos = a
             self.cursor = b
-            if not self.shuffle:  # no modo normal, mover altera a ordem salva
+            if not self.shuffle:  # in normal mode, moving changes the saved order
                 self.set_base(list(self.order))
 
-    # --- faixas ---
+    # --- playlists ---
     def save(self):
         with self.lock:
             try:
@@ -373,7 +378,7 @@ class Player:
                 pass
 
     def switch(self, name, view=None):
-        """Toca uma faixa sua (name), uma banda/álbum (view) ou todas as músicas (ambos None)."""
+        """Plays one of your playlists (name), an artist/album (view) or all songs (both None)."""
         with self.lock:
             self.active, self.view = (None, view) if view else (name, None)
             self.order = list(self.base())
@@ -383,7 +388,7 @@ class Player:
             self.play_pos(0)
 
     def save_playlist(self, name, members):
-        """Cria ou atualiza uma faixa; mantém a ordem das músicas que já estavam nela."""
+        """Creates or updates a playlist; keeps the order of the songs that were already in it."""
         with self.lock:
             old = self.lists.get(name, [])
             kept = [i for i in old if i in members]
@@ -392,7 +397,7 @@ class Player:
             self.save()
             if self.active != name:
                 return self.switch(name)
-            # editou a faixa que está tocando: tenta não interromper a música atual
+            # edited the playlist that's playing: tries not to interrupt the current song
             cur = self.current()
             self.order = list(self.base())
             if self.shuffle:
@@ -416,7 +421,7 @@ class Player:
             return True
 
     def remove_from_active(self, qpos):
-        """Tira a música na posição qpos da fila da faixa ativa. Retorna mensagem."""
+        """Removes the song at queue position qpos from the active playlist. Returns a message."""
         with self.lock:
             if self.view:
                 return _("Artists and albums are automatic — to change them, edit the song with i.")
@@ -432,19 +437,36 @@ class Player:
             if qpos < self.pos:
                 self.pos -= 1
             elif qpos == self.pos:
-                if self.stopped:  # nada tocando: só ajusta a posição, sem começar a tocar
+                if self.stopped:  # nothing playing: just adjust the position, without starting playback
                     self.pos %= len(self.order)
                 else:
                     self.play_pos(self.pos % len(self.order))
             return _("'{song}' removed from the playlist '{pl}' (the file stays on the computer).",
                      song=self.name(idx), pl=self.active)
 
-    def library(self):
-        """Todas as músicas (menos as excluídas), em ordem alfabética."""
-        return sorted(self.manual, key=lambda i: self.name(i).lower())
+    def library(self, by="name"):
+        """All songs (except the deleted ones): by name (A-Z), by artist or by album.
+        By artist and by album, an album's songs stay in disc order; those without artist/album go at the end."""
+        if by == "name":
+            return sorted(self.manual, key=lambda i: self.name(i).lower())
+        first = {}  # each album's date = the earliest among its songs
+        for i in self.manual:
+            m = self.meta.get(i) or {}
+            k = (norm(m.get("artist")), norm(m.get("album")))
+            d = m.get("date") or m.get("year") or "9999"
+            first[k] = min(first.get(k, d), d)
+
+        def key(i):
+            m = self.meta.get(i) or {}
+            a, b = norm(m.get("artist")), norm(m.get("album"))
+            disc = (m.get("track") or 999, self.name(i).lower())
+            if by == "artist":  # artist, then their albums from oldest to newest
+                return (not a, a, not b, first[(a, b)], b) + disc
+            return (not b, b, a) + disc
+        return sorted(self.manual, key=key)
 
     def delete_song(self, idx, delete_lyrics=False):
-        """Manda o arquivo (e, se pedido, a letra) para a lixeira e tira a música de tudo. Retorna mensagem."""
+        """Sends the file (and, if asked, the lyrics) to the trash and removes the song from everything. Returns a message."""
         with self.lock:
             name = self.name(idx)
             try:
@@ -465,14 +487,14 @@ class Player:
             for pname, lst in list(self.lists.items()):
                 if idx in lst:
                     lst[:] = [x for x in lst if x != idx]
-                    if not lst:  # faixa ficou vazia
+                    if not lst:  # the playlist became empty
                         del self.lists[pname]
                         emptied.append(pname)
             for lst in self.view_cache.values():
                 lst[:] = [x for x in lst if x != idx]
             self.meta.pop(idx, None)
             self.save()
-            # tira da fila que está tocando
+            # removes it from the queue that's playing
             if self.active in emptied or (self.view and not self.base()):
                 self.switch(None)
             elif idx in self.order:
@@ -480,10 +502,10 @@ class Player:
                 self.order.pop(qpos)
                 if qpos < self.pos:
                     self.pos -= 1
-                elif not self.order:  # era a última música da pasta
+                elif not self.order:  # it was the last song in the folder
                     self.stop()
                 elif qpos == self.pos:
-                    if self.stopped:  # nada tocando: só ajusta a posição, sem começar a tocar
+                    if self.stopped:  # nothing playing: just adjust the position, without starting playback
                         self.pos %= len(self.order)
                     else:
                         self.play_pos(self.pos % len(self.order))
@@ -509,11 +531,11 @@ class Player:
                 self.switch(None)
 
     def name(self, idx):
-        """Nome da música (sem banda/álbum, que ficam no nome do arquivo)."""
+        """Song name (without artist/album, which are in the file name)."""
         title = (self.meta.get(idx) or {}).get("title")
         if title:
             return title
-        parts = self.file_stem(idx).split(" - ")  # "Banda - Álbum - Música" -> "Música"
+        parts = self.file_stem(idx).split(" - ")  # "Artist - Album - Song" -> "Song"
         return " - ".join(parts[2:]) if len(parts) >= 3 else self.file_stem(idx)
 
     def title(self, idx):
@@ -523,7 +545,7 @@ class Player:
         return os.path.splitext(os.path.basename(self.songs[idx]))[0]
 
     def wanted_filename(self, idx):
-        """'Banda - Álbum - Música.mp3' (ou 'Banda - Música.mp3' sem álbum)."""
+        """'Artist - Album - Song.mp3' (or 'Artist - Song.mp3' without an album)."""
         m = self.meta.get(idx) or {}
         if not m.get("artist"):
             return None
@@ -532,12 +554,12 @@ class Player:
         return " - ".join(safe_filename(p) for p in parts if p) + ext
 
     def rename_file(self, idx):
-        """Renomeia o arquivo para o formato com banda e álbum; leva a letra junto."""
+        """Renames the file to the format with artist and album; takes the lyrics along."""
         with self.lock:
             m = self.meta.get(idx)
             if m is None or idx in self.deleted:
                 return
-            m.setdefault("title", self.name(idx))  # guarda o nome antes de mudar o arquivo
+            m.setdefault("title", self.name(idx))  # keeps the name before changing the file
             want = self.wanted_filename(idx)
             old = self.songs[idx]
             if not want or os.path.basename(old) == want:
@@ -559,7 +581,8 @@ class Player:
                 os.replace(old_lyr, new_lyr)
             self.songs[idx] = new
             _meta_cache.pop(old, None)
-            try:  # registro para poder desfazer
+            probe_later(new)  # the queue's 'Time' column reads the duration from the cache, by file name
+            try:  # log so it can be undone
                 os.makedirs(STATE_DIR, exist_ok=True)
                 with open(os.path.join(STATE_DIR, "renomeacoes.log"), "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{old}\t{new}\n")
@@ -571,7 +594,7 @@ class Player:
         for i in range(len(self.songs)):
             self.rename_file(i)
 
-    # --- banda e álbum ---
+    # --- artist and album ---
     def artist(self, idx):
         return (self.meta.get(idx) or {}).get("artist")
 
@@ -579,7 +602,7 @@ class Player:
         return (self.meta.get(idx) or {}).get("album")
 
     def label(self):
-        """Nome do que está tocando: faixa, banda, álbum ou todas."""
+        """Name of what's playing: playlist, artist, album or all."""
         if self.view:
             g = self.group(self.view)
             if not g:
@@ -601,7 +624,7 @@ class Player:
             if k:
                 g = groups.setdefault(k, {"key": k, "name": self.artist(i), "count": 0})
                 g["count"] += 1
-        # mais músicas primeiro; empate em ordem alfabética
+        # most songs first; ties in alphabetical order
         return sorted(groups.values(), key=lambda g: (-g["count"], g["name"].lower()))
 
     def albums(self):
@@ -614,7 +637,7 @@ class Player:
                                           "year": m.get("year"), "count": 0})
                 g["count"] += 1
                 g["year"] = g["year"] or m.get("year")
-        # mais músicas primeiro; empate por banda, ano e nome
+        # most songs first; ties by artist, year and name
         return sorted(groups.values(), key=lambda g: (-g["count"], g["artist"].lower(), g["year"] or "9999",
                                                       g["name"].lower()))
 
@@ -624,10 +647,10 @@ class Player:
         return next((g for g in groups if g["key"] == key), None)
 
     def view_songs(self, view):
-        """Músicas da banda/álbum: por ano do álbum e número da faixa no disco."""
+        """Songs of the artist/album: by album year and track number on the disc."""
         kind, key = view
         members = [i for i in self.manual if self.song_key(i, kind) == key]
-        # data do álbum = a mais antiga entre as músicas dele (umas podem ter só o ano, outras a data completa)
+        # album date = the earliest among its songs (some may have only the year, others the full date)
         first = {}
         for i in members:
             m = self.meta.get(i) or {}
@@ -660,22 +683,23 @@ class Player:
             self.rename_file(idx)
 
     def add_song(self, path, hint=None):
-        """Coloca uma música nova (baixada) na biblioteca e identifica banda/álbum."""
+        """Adds a new (downloaded) song to the library and identifies its artist/album."""
         with self.lock:
             self.songs.append(path)
             idx = len(self.songs) - 1
             self.manual.append(idx)
-            if self.view is None and self.active is None:  # tocando todas: já entra na fila
+            if self.view is None and self.active is None:  # playing all songs: it goes straight into the queue
                 self.order.append(idx)
             if hint:
                 self.hints[idx] = hint
             self.save()
+        probe_later(path)  # duration for the 'Time' column (otherwise it only showed up after reopening the program)
         self.start_identify([idx])
         return idx
 
     def start_identify(self, todo):
         with self.lock:
-            if self.ident:  # já está identificando: entra no fim da lista
+            if self.ident:  # already identifying: goes to the end of the list
                 new = [i for i in todo if i not in self.ident["todo"]]
                 self.ident["todo"] += new
                 self.ident["total"] += len(new)
@@ -699,20 +723,20 @@ class Player:
                     hint = dict(self.hints.get(i, {}))
                     parts = self.file_stem(i).split(" - ")
                     if not (self.meta.get(i) or {}).get("title") and len(parts) >= 3:
-                        # arquivo já chegou como "Banda - Álbum - Música"
+                        # the file already came as "Artist - Album - Song"
                         hint.setdefault("artist", parts[0])
                         hint.setdefault("album", parts[1])
                 try:
                     info = dict(hint["meta"]) if hint.get("meta") else \
                         identify(self.songs[i], known, {**hint, "title": title})
                 except (OSError, ValueError, subprocess.TimeoutExpired):
-                    st["errors"] += 1  # falha de rede: não marca nada, tenta de novo na próxima abertura
+                    st["errors"] += 1  # network failure: don't mark anything, try again on the next run
                     st["done"] += 1
                     continue
                 with self.lock:
                     if i in self.deleted:
                         pass
-                    elif (self.meta.get(i) or {}).get("src") != "manual":  # não sobrescreve edição à mão
+                    elif (self.meta.get(i) or {}).get("src") != "manual":  # doesn't overwrite manual edits
                         self.meta[i] = dict(info or {"src": "none"}, title=title)
                     self.meta_changed()
                     self.rename_file(i)

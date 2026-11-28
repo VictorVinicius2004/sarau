@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""sarau, rodando direto do clone do git: o código está em src/sarau/.
+"""sarau, running straight from the git clone: the code is in src/sarau/.
 
-O install.sh empacota esse código num arquivo só (um zipapp) e o copia para ~/.local/bin/sarau;
-com ./install.sh --link, o comando aponta para este arquivo e cada git pull já vale.
+install.sh packs this code into a single file (a zipapp) and copies it to ~/.local/bin/sarau;
+with ./install.sh --link, the command points to this file and every git pull takes effect right away.
 """
 import os
 import sys

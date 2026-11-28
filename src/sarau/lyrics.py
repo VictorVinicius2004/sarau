@@ -1,4 +1,4 @@
-"""Letras: arquivos .lrc locais e busca no lrclib.net."""
+"""Lyrics: local .lrc files and searching on lrclib.net."""
 
 import collections
 import hashlib
@@ -14,7 +14,7 @@ from .meta import clean_title, norm, NOT_ORIGINAL, song_meta, USER_AGENT
 
 
 LRC_TAG = re.compile(r"\[(\d+):(\d+(?:[.:]\d+)?)\]")
-# linhas de instrução que versões antigas escreviam no arquivo da letra (são removidas)
+# instruction lines that old versions wrote into the lyrics file (they get removed)
 OLD_HEADER = (
     "# Cole ou digite a letra abaixo, salve e feche o editor.",
     "# (no nano: Ctrl+O, Enter, Ctrl+X). Linhas que começam com # são ignoradas.",
@@ -49,11 +49,11 @@ def read_lyrics(folder, song):
 
 
 LRC_OFFSET = re.compile(r"^\[offset:\s*([+-]?\d+)\]$", re.I)
-LYRICS_LEAD = 0.15  # mostra a linha um tiquinho antes, como os apps de karaokê
+LYRICS_LEAD = 0.15  # shows the line a tiny bit early, like karaoke apps
 
 
 def lyrics_offset(lines):
-    """Ajuste salvo na letra, em segundos (positivo = letra mais cedo)."""
+    """Offset saved in the lyrics, in seconds (positive = lyrics earlier)."""
     for line in lines:
         m = LRC_OFFSET.match(line.strip())
         if m:
@@ -62,7 +62,7 @@ def lyrics_offset(lines):
 
 
 def parse_lyrics(lines):
-    """Retorna [(tempo ou None, texto)]. Linhas com várias marcações viram várias entradas."""
+    """Returns [(time or None, text)]. Lines with several timestamps become several entries."""
     out, synced = [], False
     shift = lyrics_offset(lines)
     for line in lines:
@@ -72,7 +72,7 @@ def parse_lyrics(lines):
             synced = True
             for m, sec in tags:
                 out.append((int(m) * 60 + float(sec.replace(":", ".")) - shift, text))
-        elif not re.match(r"^\[[a-z]+:.*\]$", line.strip(), re.I):  # ignora [ar:...], [ti:...]
+        elif not re.match(r"^\[[a-z]+:.*\]$", line.strip(), re.I):  # ignores [ar:...], [ti:...]
             out.append((None, line))
     if synced:
         timed = [e for e in out if e[0] is not None]
@@ -81,7 +81,7 @@ def parse_lyrics(lines):
     return out, False
 
 
-# --- busca de letras na internet (lrclib.net, gratuito, sem cadastro) ---
+# --- searching lyrics online (lrclib.net, free, no sign-up) ---
 LRCLIB = "https://lrclib.net/api/search?"
 
 
@@ -93,13 +93,13 @@ def lrclib_search(**params):
 
 
 def lyrics_candidates(path, query=None, artist=None, title=None):
-    """Resultados com letra, do mais provável ao menos provável.
+    """Results with lyrics, from most to least likely.
 
-    Sem tags de artista, decide pelo título + duração do arquivo, preferindo o artista
-    que mais aparece entre os resultados de duração parecida (normalmente o original).
+    Without artist tags, decides by the file's title + duration, preferring the artist
+    that shows up most among the results with a similar duration (usually the original).
     """
     tag_title, tag_artist, _album, dur = song_meta(path)
-    title = clean_title(title) if title else tag_title  # o nome do arquivo pode ter banda e álbum
+    title = clean_title(title) if title else tag_title  # the file name may contain the artist and album
     artist = artist or tag_artist
     if query:
         res = lrclib_search(q=query)
@@ -108,6 +108,10 @@ def lyrics_candidates(path, query=None, artist=None, title=None):
         if not res and artist:
             res = lrclib_search(track_name=title)
     res = [r for r in res if (r.get("syncedLyrics") or r.get("plainLyrics")) and not r.get("instrumental")]
+    for r in res:  # some results come with badly read tags, like "Time\x00﻿Time": keep only the first part
+        for k in ("trackName", "artistName", "albumName"):
+            if isinstance(r.get(k), str):
+                r[k] = r[k].split("\0")[0].replace("﻿", "").strip()
     if not query:
         res = [r for r in res if norm(r.get("trackName")).startswith(norm(title))]
     originals = [r for r in res if not NOT_ORIGINAL.search(f"{r.get('artistName')} {r.get('albumName')}")]
@@ -120,7 +124,7 @@ def lyrics_candidates(path, query=None, artist=None, title=None):
                              -count[norm(r.get("artistName"))], not r.get("syncedLyrics"), diff(r)))
     far = sorted((r for r in res if diff(r) > 15), key=diff)
     out, seen = [], set()
-    for r in (near + far if query else near):  # tira repetidos (mesmo artista, título e tipo de letra)
+    for r in (near + far if query else near):  # removes duplicates (same artist, title and lyrics type)
         key = (norm(r.get("artistName")), norm(r.get("trackName")), bool(r.get("syncedLyrics")))
         if key not in seen:
             seen.add(key)

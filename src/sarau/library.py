@@ -1,4 +1,4 @@
-"""A pasta de músicas: escolha da pasta, busca das músicas e o arquivo de estado (ordem, faixas)."""
+"""The music folder: choosing the folder, finding the songs and the state file (order, playlists)."""
 
 import hashlib
 import json
@@ -17,8 +17,8 @@ from .i18n import _
 
 
 def install_hint(*pkgs):
-    """Comando que instala os pacotes nesta distribuição (para as mensagens de erro)."""
-    names = {"dnf": {"ffmpeg": "ffmpeg-free"}}  # nome do pacote em cada gerenciador, quando é diferente
+    """Command that installs the packages on this distribution (for the error messages)."""
+    names = {"dnf": {"ffmpeg": "ffmpeg-free"}}  # package name in each package manager, when it's different
     for pm, cmd in (("pacman", "sudo pacman -S"), ("apt", "sudo apt install"), ("dnf", "sudo dnf install"),
                     ("zypper", "sudo zypper install"), ("xbps-install", "sudo xbps-install -S"),
                     ("apk", "sudo apk add"), ("emerge", "sudo emerge")):
@@ -29,8 +29,8 @@ def install_hint(*pkgs):
 
 
 def suggested_music_dir():
-    """Sugestão para a primeira abertura: a pasta de músicas do xdg-user-dirs (Músicas, Music, Musique…),
-    senão ~/Músicas ou ~/Music."""
+    """Suggestion for the first run: the xdg-user-dirs music folder (Músicas, Music, Musique…),
+    otherwise ~/Músicas or ~/Music."""
     conf = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "user-dirs.dirs")
     try:
         with open(conf, encoding="utf-8") as f:
@@ -64,7 +64,7 @@ def set_music_dir(path):
 
 
 def make_music_dir(path):
-    """Cria a pasta se ela não existe. Devolve uma mensagem de erro ou None."""
+    """Creates the folder if it doesn't exist. Returns an error message or None."""
     if os.path.isdir(path):
         return None
     if os.path.exists(path):
@@ -79,7 +79,7 @@ def make_music_dir(path):
 
 
 def ask_music_dir():
-    """Primeira abertura: pergunta onde ficam as músicas e guarda a resposta."""
+    """First run: asks where the songs are and saves the answer."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit(_("No music folder chosen yet. Choose one with: sarau --music-dir FOLDER"))
     sug = short_path(suggested_music_dir())
@@ -114,7 +114,7 @@ def find_songs(folder):
     return songs
 
 
-# --- arquivo de estado (ordem manual + faixas), um por pasta ---
+# --- state file (manual order + playlists), one per folder ---
 def state_file(folder):
     h = hashlib.sha1(folder.encode()).hexdigest()[:16]
     return os.path.join(STATE_DIR, h + ".json")
@@ -127,17 +127,17 @@ def load_state(folder, songs):
     except (OSError, ValueError):
         data = {}
     rel = {os.path.relpath(p, folder): i for i, p in enumerate(songs)}
-    # ordem manual: conhecidas na ordem salva, novas no fim (A-Z)
+    # manual order: known songs in the saved order, new ones at the end (A-Z)
     known = [rel[r] for r in data.get("order", []) if r in rel]
     seen = set(known)
     manual = known + [i for i in range(len(songs)) if i not in seen]
-    # faixas: só músicas que ainda existem
+    # playlists: only songs that still exist
     lists = {}
     for name, items in data.get("playlists", {}).items():
         idx = [rel[r] for r in items if r in rel]
         if idx:
             lists[name] = idx
-    # banda/álbum de cada música
+    # artist/album of each song
     meta = {rel[r]: m for r, m in data.get("meta", {}).items() if r in rel}
     return manual, lists, meta
 
@@ -158,12 +158,12 @@ def save_state(folder, songs, manual, lists, meta):
 
 
 def move_to_trash(path):
-    """Manda o arquivo para a lixeira do sistema (a mesma do gerenciador de arquivos)."""
+    """Sends the file to the system trash (the same one the file manager uses)."""
     if shutil.which("gio"):
         res = subprocess.run(["gio", "trash", path], capture_output=True, **UTF8)
         if res.returncode == 0:
             return
-    # sem gio: lixeira no padrão freedesktop (~/.local/share/Trash)
+    # no gio: freedesktop-standard trash (~/.local/share/Trash)
     trash = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "Trash")
     os.makedirs(os.path.join(trash, "files"), exist_ok=True)
     os.makedirs(os.path.join(trash, "info"), exist_ok=True)
@@ -188,7 +188,7 @@ def pid_file(folder):
 
 
 def other_instance(folder):
-    """PID de um sarau aberto nesta pasta (ou None)."""
+    """PID of a sarau open on this folder (or None)."""
     try:
         pid = int(open(pid_file(folder)).read().strip())
         os.kill(pid, 0)

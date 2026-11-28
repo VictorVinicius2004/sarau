@@ -29,7 +29,7 @@ except ImportError:
     sys.exit("This system's Python has no curses module (sarau's screen). "
              "Install your distribution's Python curses package (e.g. python3-curses).")
 
-try:  # para desenhar a capa do álbum no terminal (opcional)
+try:  # to draw the album cover in the terminal (optional)
     from PIL import Image
 except ImportError:
     Image = None
@@ -65,7 +65,7 @@ def main():
                     if saved else _("music folder (the first one you use is saved as the default)"))
     ap.add_argument("--music-dir", metavar=_("FOLDER"),
                     help=_("choose the default music folder (it is remembered)"))
-    # os nomes antigos, em português, continuam funcionando (sem aparecer na ajuda)
+    # the old Portuguese names still work (without showing up in the help)
     old = {"--aleatorio": "--shuffle", "--faixa": "--playlist", "--banda": "--artist"}
     sys.argv[1:] = [next((new + a[len(o):] for o, new in old.items() if a == o or a.startswith(o + "=")), a)
                     for a in sys.argv[1:]]
@@ -141,7 +141,7 @@ def main():
     elif opts.pasta:
         folder = os.path.abspath(os.path.expanduser(opts.pasta))
         if not saved and not os.path.isfile(folder) and not make_music_dir(folder):
-            set_music_dir(folder)  # primeira vez: a pasta passada vira a padrão
+            set_music_dir(folder)  # first time: the given folder becomes the default
     elif saved:
         folder = saved
     elif opts.export:
@@ -172,23 +172,23 @@ def main():
     os.environ.setdefault("ESCDELAY", "25")
     import locale
     if "utf" not in (locale.setlocale(locale.LC_CTYPE) or "").lower().replace("-", ""):
-        # locale "C"/"POSIX" (servidores, containers): sem UTF-8 a tela troca acentos e símbolos por lixo
+        # "C"/"POSIX" locale (servers, containers): without UTF-8 the screen turns accents and symbols into garbage
         for loc in ("C.UTF-8", "C.utf8", "en_US.UTF-8", "pt_BR.UTF-8"):
             try:
                 locale.setlocale(locale.LC_CTYPE, loc)
                 break
             except locale.Error:
                 pass
-    # com -f/-b/-l já começa tocando o que foi pedido; sem elas, abre em Faixas sem tocar nada
+    # with -f/-b/-l it starts playing what was asked; without them, it opens on Playlists without playing anything
     pl = Player(folder, songs, opts.aleatorio, opts.faixa, opts.banda, opts.album,
                 idle=not (opts.faixa or opts.banda or opts.album))
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
-        with open(pid_file(folder), "w") as f:  # o --import vê que o sarau está aberto
+        with open(pid_file(folder), "w") as f:  # --import sees that sarau is open
             f.write(str(os.getpid()))
     except OSError:
         pass
-    start_mpris(pl)  # teclas de mídia, fone sem fio, barra de tarefas e tela de bloqueio
+    start_mpris(pl)  # media keys, wireless headphones, taskbar and lock screen
     try:
         curses.wrapper(lambda scr: UI(scr, pl).run())
     except KeyboardInterrupt:

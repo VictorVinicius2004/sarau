@@ -1,4 +1,4 @@
-"""Busca e download no YouTube (via yt-dlp)."""
+"""YouTube search and download (via yt-dlp)."""
 
 import json
 import os
@@ -22,17 +22,17 @@ YT_JUNK = re.compile(r"\s*[\(\[][^)\]]*(official|oficial|video|v[ií]deo|audio|�
 
 
 def chan_norm(channel):
-    """Nome do canal sem 'Official', 'VEVO', '- Topic'…: 'Queen Official' -> 'queen'."""
+    """Channel name without 'Official', 'VEVO', '- Topic'…: 'Queen Official' -> 'queen'."""
     c = re.sub(r"\b(official|oficial|vevo|music|musica|band|banda|tv|channel|canal|topic)\b", "",
                channel or "", flags=re.I)
     return norm(c)
 
 
 class YtDlpError(OSError):
-    """O próprio yt-dlp falhou (e não a rede do lado de cá, o disco etc.)."""
+    """yt-dlp itself failed (and not the network on our side, the disk etc.)."""
 
 
-# erros que atualizar o yt-dlp não resolve: vídeo fora do ar, sem internet…
+# errors that updating yt-dlp doesn't fix: video taken down, no internet…
 YT_NOT_OUTDATED = re.compile(r"video unavailable|private video|has been removed|terminated|not available in your "
                              r"country|copyright|members.only|age.restricted|name resolution|network is unreachable|"
                              r"timed out|connection (refused|reset)|no space left", re.I)
@@ -46,10 +46,10 @@ def ytdlp_version():
 
 
 def ytdlp_update_cmd():
-    """Comando que atualiza o yt-dlp do jeito que ele foi instalado, ou None se for pelo sistema."""
+    """Command that updates yt-dlp the way it was installed, or None if it came from the system."""
     path = os.path.realpath(shutil.which("yt-dlp") or "")
     if not path or path.startswith("/usr/"):
-        return None  # pacote do sistema: só o gerenciador de pacotes (com senha) atualiza
+        return None  # system package: only the package manager (with a password) updates it
     if "/pipx/venvs/" in path:
         return ["pipx", "upgrade", "yt-dlp"] if shutil.which("pipx") else None
     try:
@@ -57,14 +57,14 @@ def ytdlp_update_cmd():
             first = f.readline(200)
     except OSError:
         return None
-    if first.startswith(b"#!") and b"python" in first:  # instalado com pip
+    if first.startswith(b"#!") and b"python" in first:  # installed with pip
         python = first[2:].decode(errors="replace").strip().split()[0]
         return [python, "-m", "pip", "install", "-U", "yt-dlp"]
-    return [path, "-U"]  # executável baixado do GitHub: atualiza a si mesmo
+    return [path, "-U"]  # executable downloaded from GitHub: updates itself
 
 
 def yt_search(query, n=12):
-    """Busca no YouTube. Acrescentar 'topic' faz aparecer os uploads de áudio oficiais das bandas."""
+    """YouTube search. Adding 'topic' brings up the artists' official audio uploads."""
     out = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", f"ytsearch{n}:{query} topic"],
                          capture_output=True, **UTF8, timeout=90)
     if out.returncode != 0:
@@ -77,15 +77,15 @@ def yt_search(query, n=12):
         title, chan = e.get("title") or "", e.get("channel") or e.get("uploader") or ""
         bad = [m.lower() for m in YT_BAD.findall(title) if m.lower() not in query.lower()]
         official = bool(chan_norm(chan)) and chan_norm(chan) in q
-        clean = " - " not in title and " – " not in title  # título só com o nome = áudio oficial
+        clean = " - " not in title and " – " not in title  # title with just the name = official audio
         song = norm(clean_title(yt_song_name(title, chan, query)))
-        match = bool(song) and song in q  # é a música buscada (e não outra da mesma banda)
+        match = bool(song) and song in q  # it's the song searched for (and not another one by the same artist)
         return (bool(bad), not match, bool(YT_VIDEO.search(title)), not (official and clean), not official, n)
     return [e for _, e in sorted(enumerate(entries), key=rank)]
 
 
 def yt_pick(results, dur):
-    """O melhor resultado com a duração da faixa do disco (até ~7% de diferença); senão o melhor de todos."""
+    """The best result with the album track's duration (up to ~7% difference); otherwise the best of all."""
     for e in results[:6]:
         if dur and e.get("duration") and abs(e["duration"] - dur) <= max(10, dur * 0.07):
             return e
@@ -105,19 +105,19 @@ def yt_song_name(title, channel, query=""):
     if len(parts) == 2:
         left, right = parts
         if c and (norm(left) in c or c in norm(left)):
-            t = right                     # "Banda - Música" no canal da banda
+            t = right                     # "Artist - Song" on the artist's channel
         elif c and norm(right) in c:
-            t = left                      # "Música - Banda"
+            t = left                      # "Song - Artist"
         elif q and q.startswith(norm(right)) and not q.startswith(norm(left)):
-            t = left                      # "Música - Banda": a banda foi digitada primeiro na busca
+            t = left                      # "Song - Artist": the artist was typed first in the search
         else:
-            t = right                     # o costume é "Banda - Música"
+            t = right                     # the usual is "Artist - Song"
     t = YT_JUNK.sub("", t).strip(" -–—|")
     return re.sub(r'[\\/:*?"<>|]', "-", t).strip() or _("Downloaded song")
 
 
 def yt_resolve(item, progress=lambda txt: None):
-    """Item sem link (faixa de álbum ou de lista importada): acha o vídeo pelo nome e pela duração."""
+    """Item without a link (album track or from an imported list): finds the video by name and duration."""
     if item.get("url"):
         return
     progress(_("searching YouTube"))
@@ -129,7 +129,7 @@ def yt_resolve(item, progress=lambda txt: None):
 
 
 def yt_download(item, folder, tmp, progress=lambda txt: None):
-    """Baixa o áudio como mp3 para a pasta. Devolve (caminho, dicas de banda/álbum)."""
+    """Downloads the audio as mp3 into the folder. Returns (path, artist/album hints)."""
     yt_resolve(item, progress)
     fields = "%(filepath)s\t%(track)s\t%(artist)s\t%(album)s\t%(title)s\t%(channel)s"
     cmd = ["yt-dlp", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--no-playlist",
@@ -149,7 +149,7 @@ def yt_download(item, folder, tmp, progress=lambda txt: None):
     if proc.wait() != 0 or not result or not os.path.exists(result[0]):
         raise YtDlpError((err.strip().splitlines() or [_("yt-dlp failed")])[-1])
     src, track, artist, album, title, channel = (None if v == "NA" else v for v in result)
-    # nome do arquivo: nome da música informado pelo YouTube Music, senão o título limpo do vídeo
+    # file name: song name reported by YouTube Music, otherwise the cleaned video title
     name = safe_filename(item["mbtitle"]) if item.get("mbtitle") else \
         re.sub(r'[\\/:*?"<>|]', "-", track) if track else \
         yt_song_name(title, channel or "", item.get("query", ""))
@@ -166,8 +166,8 @@ def yt_download(item, folder, tmp, progress=lambda txt: None):
         hint["artist"] = channel
     if album:
         hint["album"] = album
-    if item.get("meta"):  # faixa de um álbum escolhido: banda, álbum e número já são conhecidos
+    if item.get("meta"):  # track of a chosen album: artist, album and number are already known
         hint = {"meta": item["meta"]}
-    elif item.get("hint"):  # veio de uma lista importada: banda (e álbum) da lista valem mais
+    elif item.get("hint"):  # came from an imported list: the list's artist (and album) take priority
         hint = dict(item["hint"])
     return dest, hint

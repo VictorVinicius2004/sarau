@@ -1,4 +1,4 @@
-"""Banda e álbum pelo MusicBrainz."""
+"""Artist and album from MusicBrainz."""
 
 import collections
 import json
@@ -14,7 +14,7 @@ from .meta import clean_title, norm, song_meta, USER_AGENT
 from .lyrics import lyrics_candidates
 
 
-# --- banda e álbum (musicbrainz.org, base aberta de discografias) ---
+# --- artist and album (musicbrainz.org, open discography database) ---
 MUSICBRAINZ = "https://musicbrainz.org/ws/2/"
 _mb_lock = threading.Lock()
 _mb_last = [0.0]
@@ -25,7 +25,7 @@ def mb_search(query, entity="recording"):
 
 
 def mb_get(entity, **params):
-    """Pede no máximo 1 busca por segundo (regra do MusicBrainz) e tenta de novo se ele pedir calma."""
+    """Makes at most 1 request per second (MusicBrainz rule) and retries if it asks us to slow down."""
     url = MUSICBRAINZ + entity + "?" + urllib.parse.urlencode(dict(params, fmt="json"))
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(5):
@@ -45,7 +45,7 @@ def mb_get(entity, **params):
 
 
 def album_lookup(title, artist, dur):
-    """Álbum de estúdio oficial mais antigo que tem essa música: dict(album, year, track, artist) ou None."""
+    """Oldest official studio album that has this song: dict(album, year, track, artist) or None."""
     q = lambda s: s.replace('"', "").replace("’", "'")
     base = f'recording:"{q(title)}" AND artist:"{q(artist)}" AND primarytype:album AND status:official'
     queries = [base + f" AND dur:[{int(dur * 1000) - 6000} TO {int(dur * 1000) + 6000}]"] if dur else []
@@ -69,7 +69,7 @@ def album_lookup(title, artist, dur):
                 elif media[0].get("track-offset") is not None:
                     track = media[0]["track-offset"] + 1
                 album = rg.get("title") or rel.get("title")
-                if album.startswith("[") and album.endswith("]"):  # álbuns sem título oficial
+                if album.startswith("[") and album.endswith("]"):  # albums without an official title
                     album = album[1:-1]
                 credit = rec.get("artist-credit") or [{}]
                 best = (date, {"album": album, "year": date[:4] if date != "9999" else None,
@@ -87,8 +87,8 @@ MB_KINDS = {"Live": _("live"), "Compilation": _("compilation"),
 
 
 def album_search(text):
-    """Álbuns do MusicBrainz para 'banda e álbum' digitados juntos, o mais provável primeiro."""
-    words = re.sub(r"[^\w\s']", " ", text).lower().strip()  # minúsculas: 'and'/'or' não viram operadores
+    """MusicBrainz albums for 'artist and album' typed together, the most likely first."""
+    words = re.sub(r"[^\w\s']", " ", text).lower().strip()  # lowercase: 'and'/'or' don't become operators
     if not words:
         return []
     query = (f'((releasegroup:({words}) AND artist:({words})) OR releasegroup:"{words}") '
@@ -100,8 +100,8 @@ def album_search(text):
         album, date = g.get("title") or "?", g.get("first-release-date") or ""
         sec = g.get("secondary-types") or []
         na, nt = norm(credit[0].get("name")), norm(album)
-        both = na in nq and nt in nq  # banda e álbum estão no que foi digitado
-        rest = len(nq.replace(na, "", 1).replace(nt, "", 1)) if both else len(nq)  # o que sobrou do texto
+        both = na in nq and nt in nq  # artist and album are in what was typed
+        rest = len(nq.replace(na, "", 1).replace(nt, "", 1)) if both else len(nq)  # what's left of the text
         out.append(((not both, rest, bool(sec), -(g.get("score") or 0), date or "9999"),
                     {"rgid": g.get("id"), "album": album, "artist": credit[0].get("name") or artist,
                      "credit": artist, "year": date[:4] or None, "date": date or None,
@@ -110,8 +110,8 @@ def album_search(text):
 
 
 def album_tracks(rgid, title):
-    """Faixas do álbum, na ordem do disco: [{pos, title, dur}]. Usa a edição mais comum
-    (a que tem o número de faixas que a maioria das edições tem), e não as 'deluxe'."""
+    """The album's tracks, in disc order: [{pos, title, dur}]. Uses the most common edition
+    (the one with the track count most editions have), not the 'deluxe' ones."""
     rels = mb_get("release", **{"release-group": rgid, "inc": "recordings+media", "status": "official",
                                 "limit": 100}).get("releases", [])
     audio = lambda r: [m for m in r.get("media") or []
@@ -133,13 +133,13 @@ def album_tracks(rgid, title):
 
 
 def identify(path, known=None, hint=None):
-    """Descobre banda e álbum: tags do arquivo > letras (lrclib) para a banda > MusicBrainz para o álbum.
+    """Finds artist and album: file tags > lyrics (lrclib) for the artist > MusicBrainz for the album.
 
-    known: {banda normalizada: grafia oficial} de músicas já identificadas, para tentar de novo
-    quando a banda veio escrita de outro jeito (ex.: "Guns'n' Roses" -> "Guns N’ Roses").
+    known: {normalized artist: official spelling} from songs already identified, to try again
+    when the artist was written another way (e.g.: "Guns'n' Roses" -> "Guns N’ Roses").
     """
     title, artist, album, dur = song_meta(path)
-    hint = hint or {}  # nome da música e o que o YouTube informou sobre ela
+    hint = hint or {}  # song name and what YouTube reported about it
     if hint.get("title"):
         title = clean_title(hint["title"])
     if artist and album:
@@ -156,7 +156,7 @@ def identify(path, known=None, hint=None):
         info = album_lookup(title, official, dur)
         artist = official
     if info and hint.get("album_fixo") and norm(info["album"]) != norm(hint.get("album")):
-        info = None  # o MusicBrainz achou a música em outro disco: fica o álbum da lista, sem ano/faixa
+        info = None  # MusicBrainz found the song on another record: keep the album from the list, without year/track
     if info:
         return {"artist": info["artist"], "album": album or info["album"], "year": info["year"],
                 "date": info["date"], "rgid": info.get("rgid"),

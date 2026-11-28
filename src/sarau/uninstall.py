@@ -1,4 +1,4 @@
-"""--uninstall: remove o sarau e o que ele criou (as músicas ficam)."""
+"""--uninstall: removes sarau and what it created (the songs stay)."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from .library import other_instance, saved_music_dir, short_path
 from .covers import COVER_DIR
 
 
-# --- --uninstall: remove o sarau e o que ele criou (as músicas ficam) ---
+# --- --uninstall: removes sarau and what it created (the songs stay) ---
 def tree_size(path):
     if os.path.islink(path) or os.path.isfile(path):
         return os.lstat(path).st_size
@@ -42,7 +42,7 @@ def in_git_checkout(path):
 
 
 def program_paths():
-    """(caminhos do comando a apagar, pasta do código-fonte que fica, se for um clone do git)."""
+    """(paths of the command to delete, source code folder that stays, if it's a git clone)."""
     me = os.path.realpath(PROGRAM)
     found, keep_src = [], None
     for c in {shutil.which("sarau"), os.path.abspath(sys.argv[0])}:
@@ -50,14 +50,14 @@ def program_paths():
             continue
         real = os.path.realpath(c)
         if real != me:
-            continue  # outro programa com o mesmo nome: não é este
+            continue  # another program with the same name: it's not this one
         src = in_git_checkout(real)
         if os.path.islink(c):
-            found.append(c)  # o link sai; o arquivo apontado só sai se não for um clone do git
+            found.append(c)  # the link goes; the file it points to only goes if it's not a git clone
             if not src:
                 found.append(real)
         elif src:
-            keep_src = src  # rodando direto do clone: o código fica
+            keep_src = src  # running straight from the clone: the code stays
         else:
             found.append(c)
         keep_src = keep_src or src
@@ -66,7 +66,7 @@ def program_paths():
 
 def run_uninstall(opts):
     data = STATE_DIR
-    groups = []  # (rótulo, [caminhos], manter?)
+    groups = []  # (label, [paths], keep?)
 
     def add(label, paths, keep):
         paths = [x for x in paths if os.path.lexists(x)]
@@ -84,10 +84,10 @@ def run_uninstall(opts):
     add(_("settings (language and music folder)"),
         [os.path.dirname(CONFIG_FILE)], opts.keep_settings)
     ytdlp = shutil.which("yt-dlp")
-    if ytdlp and not os.path.realpath(ytdlp).startswith("/usr/"):  # o que o install.sh baixou, não o do sistema
+    if ytdlp and not os.path.realpath(ytdlp).startswith("/usr/"):  # what install.sh downloaded, not the system's
         add(_("yt-dlp (it is a separate program; only with --remove-yt-dlp)"), [ytdlp], not opts.remove_yt_dlp)
 
-    # pastas de músicas conhecidas (para dizer que elas ficam)
+    # known music folders (to say they stay)
     folders = set()
     if saved_music_dir():
         folders.add(saved_music_dir())
@@ -153,7 +153,7 @@ def run_uninstall(opts):
                 errors += 1
                 print(_("Could not delete {path}: {err}",
                         path=short_path(x), err=e.strerror or e), file=sys.stderr)
-    for d in (data, os.path.dirname(CONFIG_FILE)):  # pastas que ficaram vazias
+    for d in (data, os.path.dirname(CONFIG_FILE)):  # folders that became empty
         try:
             os.rmdir(d)
         except OSError:

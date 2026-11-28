@@ -1,4 +1,4 @@
-"""Idiomas: escolha do idioma e textos traduzidos (_ e _n)."""
+"""Languages: choosing the language and translated texts (_ and _n)."""
 
 import json
 import os
@@ -7,10 +7,10 @@ import sys
 from .config import PROGRAM_DIR, load_config
 
 
-# --- idiomas ---
-# Os textos do programa estão em inglês no código. As traduções ficam em lang/<código>.json:
-#   {"texto em inglês": "tradução", "singular em inglês": ["singular", "plural"]}
-# e são procuradas ao lado do programa, em ~/.local/share/sarau/lang e em /usr/(local/)share/sarau/lang.
+# --- languages ---
+# The program's texts are in English in the code. Translations live in lang/<code>.json:
+#   {"English text": "translation", "English singular": ["singular", "plural"]}
+# and are looked up next to the program, in ~/.local/share/sarau/lang and in /usr/(local/)share/sarau/lang.
 def lang_dirs():
     data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     return [os.path.join(PROGRAM_DIR, "lang"), os.path.join(data, "sarau", "lang"),
@@ -18,7 +18,7 @@ def lang_dirs():
 
 
 def available_langs():
-    """{código: arquivo} dos idiomas instalados (o inglês vem embutido, sem arquivo)."""
+    """{code: file} of the installed languages (English is built in, with no file)."""
     found = {"en": None}
     for d in lang_dirs():
         try:
@@ -32,7 +32,7 @@ def available_langs():
 
 
 def match_lang(code):
-    """'pt', 'pt-br', 'PT_BR' -> 'pt_BR' (o idioma instalado mais parecido), ou None."""
+    """'pt', 'pt-br', 'PT_BR' -> 'pt_BR' (the closest installed language), or None."""
     code = (code or "").replace("-", "_").split(".")[0].strip()
     langs = available_langs()
     for c in langs:
@@ -45,7 +45,7 @@ def match_lang(code):
 
 
 def cli_lang():
-    """Valor de --lang na linha de comando (lido antes do argparse, que já precisa dos textos traduzidos)."""
+    """Value of --lang on the command line (read before argparse, which already needs the translated texts)."""
     args = sys.argv[1:]
     for n, a in enumerate(args):
         if a == "--lang" and n + 1 < len(args):
@@ -76,7 +76,7 @@ if available_langs().get(LANG):
 
 
 def _(text, **kw):
-    """Texto traduzido. Com argumentos, preenche os {nomes} do texto."""
+    """Translated text. With arguments, fills in the text's {names}."""
     kw.pop("pt", None)
     t = CATALOG.get(text, text)
     if isinstance(t, list):
@@ -85,7 +85,7 @@ def _(text, **kw):
 
 
 def _n(one, many, n, **kw):
-    """Singular ou plural conforme n ({n} no texto vira o número)."""
+    """Singular or plural depending on n ({n} in the text becomes the number)."""
     kw.pop("pt", None)
     t = CATALOG.get(one)
     forms = t if isinstance(t, list) and len(t) >= 2 else [one, many]
@@ -93,11 +93,11 @@ def _n(one, many, n, **kw):
 
 
 def decimal(x):
-    """0.25 -> '0.25' (ou '0,25', conforme o idioma), sem zeros sobrando."""
+    """0.25 -> '0.25' (or '0,25', depending on the language), with no trailing zeros."""
     return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", _("."))
 
 
 def is_yes(ans):
-    """Resposta afirmativa: 'y' sempre vale, e também a inicial do 'sim' do idioma."""
+    """Yes answer: 'y' always works, and so does the initial of the language's word for "yes"."""
     a = (ans or "").strip().lower()[:1]
     return bool(a) and a in {"y", _("y").lower()[:1]}

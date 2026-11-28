@@ -1,4 +1,4 @@
-"""--export / --import: listas de músicas em texto."""
+"""--export / --import: song lists as text."""
 
 import os
 import re
@@ -14,17 +14,17 @@ from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
 from .player import ALL, fmt, Player
 
 
-# --- --export / --import: listas de músicas em texto ---
-# Formato (uma música por linha; linhas com # são comentários):
-#   # playlist: Nome da faixa     <- as linhas seguintes são dessa faixa (até o próximo "# playlist:")
-#   Banda - Álbum - Música [5:31]  <- o álbum e a duração são opcionais ("Banda - Música" também vale)
-# Arquivos antigos, com "# faixa:", continuam valendo.
+# --- --export / --import: song lists as text ---
+# Format (one song per line; lines with # are comments):
+#   # playlist: Playlist name        <- the following lines belong to this playlist (until the next "# playlist:")
+#   Artist - Album - Song [5:31]    <- the album and duration are optional ("Artist - Song" also works)
+# Old files, with "# faixa:", still work.
 LIST_HEAD = re.compile(r"#\s*(?:playlist|faixa)\s*:\s*(.+)$", re.I)
 LIST_DUR = re.compile(r"\s*\[(\d+):(\d{2})\]\s*$")
 
 
 def export_songs(pl, target):
-    """(título do cabeçalho, nome da faixa ou None, músicas) para 'all'/'tudo', uma faixa, um álbum ou uma banda."""
+    """(header title, playlist name or None, songs) for 'all'/'tudo', a playlist, an album or an artist."""
     t = norm(target)
     if t in ("all", "tudo", norm(ALL)):
         out = []
@@ -67,7 +67,7 @@ def run_export(folder, target, output):
     if not members:
         sys.exit(_("There are no songs to export."))
     import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(8) as ex:  # duração de cada música (ajuda o --import a achar a certa)
+    with concurrent.futures.ThreadPoolExecutor(8) as ex:  # duration of each song (helps --import find the right one)
         durs = list(ex.map(lambda i: song_meta(pl.songs[i])[3], members))
     lines = ["# sarau · " + title + " · " + _n("{n} song", "{n} songs", len(members))
              + " · " + _("exported on {date}", date=time.strftime(_("%Y-%m-%d"))),
@@ -87,7 +87,7 @@ def run_export(folder, target, output):
 
 
 def parse_list(path):
-    """[(faixa ou None, [entrada])], entrada = {artist, album, title, dur, line}."""
+    """[(playlist or None, [entry])], entry = {artist, album, title, dur, line}."""
     try:
         with open(os.path.expanduser(path), encoding="utf-8-sig") as f:
             raw = f.read().splitlines()
@@ -178,7 +178,7 @@ def run_import(folder, path):
                         owned[key] = owned[(None, key[1])] = idx
                         got += 1
                         status(f"[{n}/{total}] ⇩ {label} — " + _("downloaded"), end=True)
-                    except Exception as err:  # vídeo não achado, rede, yt-dlp…
+                    except Exception as err:  # video not found, network, yt-dlp…
                         failed.append((e, str(err)))
                         status(f"[{n}/{total}] ✘ {label} — {err}", end=True)
                         if isinstance(err, YtDlpError) and not YT_NOT_OUTDATED.search(str(err)):
