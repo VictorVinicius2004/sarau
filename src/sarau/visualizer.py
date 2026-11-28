@@ -1,7 +1,8 @@
 """Animations that follow the music, shown in place of the queue (V key; e changes the effect).
 
 They use the same audio that the card's bars read (player.Spectrum: the song decoded by ffmpeg),
-so they react to the song itself: its frequency bands and its beats.
+so they react to the song itself: its frequency bands and its beats. The calm ones at the end (aurora, lava
+lamp, fireflies, moon) don't: they move slowly and steadily, in soft purples, whatever the song does.
 
 Except for the mirror, they are drawn in halftone: each character is a dot whose size shows how bright that
 spot is ( ·∙•●), over a faint grid of dots."""
@@ -78,6 +79,10 @@ class Palette:
             self.blue = [17, 18, 19, 20, 26, 62, 68, 69]
             self.planets = [246, 222, 39, 203, 216, 229, 117]
             self.white, self.faint, self.dim, self.grid = 231, 239, 245, 235
+            # the calm effects' soft tones: lavender, dusk (deep violet to rose) and mint
+            self.lavender = [54, 55, 61, 97, 98, 104, 140, 141, 146, 183, 189]
+            self.dusk = [17, 54, 90, 96, 132, 133, 169, 175, 182, 218]
+            self.mint = [23, 29, 30, 36, 37, 43, 79, 115, 122, 158]
         else:
             self.cool, self.fire, self.gray = [4, 6, 6, 7], [1, 1, 3, 3, 7], [7]
             self.cool_dark = [4]
@@ -87,6 +92,7 @@ class Palette:
             self.planets = [7, 3, 4, 1, 3, 3, 6]
             self.white, self.faint, self.dim = 7, -1, -1
             self.grid = None  # without dark grays the grid would be as bright as the drawing
+            self.lavender, self.dusk, self.mint = [5, 5, 7], [4, 5, 5, 7], [6, 6, 2, 7]
 
 
 class Onset:
@@ -285,21 +291,57 @@ class Fire:
 
     def __init__(self, P):
         self.P, self.heat, self.rng = P, None, np.random.default_rng()
+        self.level, self.flare = 0.0, 0.0
+        self.sparks = np.zeros((0, 4))  # x, y (in lines), vertical speed, life
 
     def draw(self, cv, y, x, h, w, f):
-        """The "Doom fire": the bottom line is the spectrum (bass on the left) and each beat stokes the
-        flame; the heat rises line by line, drifting sideways and cooling down."""
+        """The "Doom fire", following the song: the bottom line is the spectrum (bass on the left), so the strong
+        frequencies make columns of flame; how loud the music is sets how high the flame climbs (embers when it's
+        quiet, up to the top in a loud part) and each beat makes it flare up and throws sparks, more with more
+        bass, from where the spectrum is strongest."""
         if self.heat is None or self.heat.shape != (h + 1, w):
             self.heat = np.zeros((h + 1, w))
+            self.sparks = np.zeros((0, 4))
         heat, rng = self.heat, self.rng
-        base = np.clip(f.bands(w) * 1.3 + f.bass * 0.4 + (0.3 if f.beat else 0), 0, 1)
-        heat[h] = base * (0.6 + 0.4 * rng.random(w))
-        cool = 1.3 / max(4, h)
+        self.level = max(min(1.0, f.energy * 1.5), self.level - f.dt * 1.5)  # rises at once, falls quickly
+        if f.beat:
+            self.flare = 1.0
+        self.flare = max(0.0, self.flare - f.dt * 2.5)
+        spec = f.bands(w)
+        base = np.clip(spec ** 0.8 * 1.3 + f.bass * 0.3 + self.flare * 0.5, 0, 1)
+        if not f.playing:
+            base = base + 0.25  # paused: a few embers stay lit
+        # how far the heat travels before cooling down: low embers when quiet, high when loud, and part of the
+        # height kept for the beats, so each one makes the flame jump
+        reach = 0.12 + 0.5 * self.level + 0.55 * self.flare
+        cool = 1.4 / (max(4, h) * reach)
         cols = np.arange(w)
-        for r in range(h):
-            heat[r, np.clip(cols + rng.integers(-1, 2, w), 0, w - 1)] = \
-                np.maximum(0, heat[r + 1] - rng.random(w) * cool)
-        cv.dots(heat[:h], ramp(self.P.fire, heat[:h]), self.P.grid)
+        for _step in range(2):  # the heat rises two lines per frame, so the flame answers the music at once
+            heat[h] = base * (0.65 + 0.35 * rng.random(w))
+            for r in range(h):
+                heat[r, np.clip(cols + rng.integers(-1, 2, w), 0, w - 1)] = \
+                    np.maximum(0, heat[r + 1] - rng.random(w) * cool)
+        if f.beat:  # sparks, from the top of the flame where the spectrum is strongest
+            n = int(4 + f.bass * 30)
+            weight = base + 1e-3
+            col = rng.choice(w, n, p=weight / weight.sum())
+            hot = heat[:h, col] > 0.3
+            top = np.where(hot.any(axis=0), hot.argmax(axis=0), h - 1).astype(float)
+            new = np.column_stack([col + rng.uniform(-0.5, 0.5, n), top, rng.uniform(h * 0.5, h * 1.2, n),
+                                   rng.uniform(0.6, 1, n)])
+            self.sparks = np.vstack([self.sparks, new])[-300:]
+        sp = self.sparks
+        if len(sp):
+            sp[:, 1] -= sp[:, 2] * f.dt
+            sp[:, 0] += rng.uniform(-1, 1, len(sp)) * f.dt * 8  # they flicker sideways
+            sp[:, 2] *= 1 - f.dt * 0.8  # and slow down
+            sp[:, 3] -= f.dt * 0.9
+            self.sparks = sp = sp[(sp[:, 3] > 0) & (sp[:, 1] >= 0)]
+        show = heat[:h].copy()
+        if len(sp):
+            ok = (sp[:, 0] >= 0) & (sp[:, 0] < w)
+            np.maximum.at(show, (sp[ok, 1].astype(int), sp[ok, 0].astype(int)), 0.45 + sp[ok, 3] * 0.55)
+        cv.dots(show, ramp(self.P.fire, show), self.P.grid)
 
 
 class Stars:
@@ -876,7 +918,171 @@ class Waves:
         cv.dots(np.where(win, core, v), np.where(win, P.white, c), P.grid)
 
 
-EFFECTS = [Mirror, Fire, Stars, Dancers, Plasma, Planets, Gravity, Nebula, City, Pool, Waves]
+# ================= the calm effects =================
+# They don't follow the music: slow, steady movements in soft purples, lavenders and mints, for when one
+# wants something to look at that doesn't shake. They keep moving at the same pace when the song is paused.
+
+class Aurora:
+    name = _("aurora")
+    calm = True
+
+    def __init__(self, P):
+        self.P, self.rng, self.t, self.size = P, np.random.default_rng(), 0.0, None
+        self.noise = Noise(self.rng)
+
+    def draw(self, cv, y, x, h, w, f):
+        """Northern lights: curtains of mint light turning lavender as they rise, waving slowly over a sky of
+        faint stars that twinkle gently."""
+        P, nz = self.P, self.noise
+        self.t += f.dt
+        t = self.t
+        if self.size != (h, w):
+            r = self.rng
+            n = max(8, h * w // 45)
+            self.stars = (r.integers(0, h, n), r.integers(0, w, n), r.uniform(0, 2 * math.pi, n))
+            self.size = (h, w)
+        X, Y = coords(h, w)
+        H = 2.0 * h
+        F = Field(h, w)
+        sy, sx, ph = self.stars
+        sv = np.zeros((h, w))
+        sv[sy, sx] = 0.22 + 0.16 * np.sin(t * 0.5 + ph)
+        F.layer(sv, grad(P.gray, 0.45))
+        glow = np.clip(Y / H - 0.6, 0, 1) * 0.7  # a violet glow low in the sky
+        F.layer(glow, ramp(part(P.lavender, 0, 0.35), glow * 2.5), mask=glow > 0.2)
+        xs = X[0]
+        for i, (low, reach, power) in enumerate(((0.68, 0.6, 1.3), (0.8, 0.35, 0.85))):
+            # where each curtain hangs, how bright each stretch of it is and its fine vertical rays, all drifting
+            base = H * (low + 0.16 * (nz(xs * 0.012 + t * 0.025 + i * 13, i * 7 + t * 0.008) - 0.5)
+                        + 0.04 * np.sin(xs * 0.045 + t * 0.15 + i * 2))
+            patch = np.clip((nz(xs * 0.025 - t * 0.04 + i * 5, 3 + i + t * 0.015) - 0.1) * 1.8, 0, 1)
+            rays = 0.6 + 0.4 * nz(xs * 0.3 + t * 0.12, 20 + i * 9)
+            above = base[None, :] - Y
+            length = H * reach
+            prof = np.where(above >= 0, np.exp(-above / length), np.exp(-(above / 2.5) ** 2))
+            v = np.minimum(1, prof * (patch * rays * power)[None, :])
+            q = np.clip(above / length, 0, 1)
+            c = np.where(q < 0.4, ramp(part(P.mint, 0.3, 1), v), ramp(part(P.lavender, 0.35, 1), v))
+            F.layer(v, c)
+        F.draw(cv, P.grid)
+
+
+class Lava:
+    name = _("lava lamp")
+    calm = True
+
+    def __init__(self, P, n=7):
+        r = np.random.default_rng()
+        self.P, self.t = P, r.uniform(0, 100)
+        # each blob: place across, size, speed, phase of its rise and fall and of its sway
+        self.blobs = np.column_stack([r.uniform(0.15, 0.85, n), r.uniform(0.6, 1.1, n), r.uniform(0.05, 0.1, n),
+                                      r.uniform(0, 2 * math.pi, n), r.uniform(0, 2 * math.pi, n)])
+
+    def draw(self, cv, y, x, h, w, f):
+        """A lava lamp: blobs of rose-violet wax rising and sinking slowly, merging and coming apart, with a
+        pool of wax resting at the bottom."""
+        P = self.P
+        self.t += f.dt
+        t = self.t
+        X, Y = coords(h, w)
+        W, H = float(w), 2.0 * h
+        size = min(W, H)
+        fld = np.zeros((h, w))
+        for bx, rs, sp, ph, ph2 in self.blobs:
+            cx = W * (bx + 0.07 * math.sin(t * sp * 1.7 + ph2))
+            cy = H * (0.5 - 0.45 * math.cos(t * sp + ph))
+            r = size * 0.13 * rs * (1 + 0.12 * math.sin(t * 0.25 + ph2))
+            fld += r * r / ((X - cx) ** 2 + (Y - cy) ** 2 + 1)
+        fld += 1.3 * np.exp(-(H - Y) / (size * 0.07))  # the pool at the bottom
+        body = fld >= 1
+        v = np.where(body, 0.6 + 0.4 * np.clip((fld - 1) / 2.5, 0, 1), np.clip((fld - 0.45) * 0.8, 0, 0.42))
+        c = np.where(body, ramp(part(P.dusk, 0.45, 1), v), ramp(part(P.lavender, 0, 0.45), v / 0.42))
+        cv.dots(v, c, P.grid)
+
+
+class Fireflies:
+    name = _("fireflies")
+    calm = True
+
+    def __init__(self, P, n=36):
+        r = np.random.default_rng()
+        self.P, self.t, self.noise = P, 0.0, Noise(r)
+        self.x, self.y = r.random(n), r.random(n)
+        self.ph, self.sp = r.uniform(0, 2 * math.pi, n), r.uniform(0.5, 1.0, n)
+        self.kind = r.integers(0, 3, n)
+
+    def draw(self, cv, y, x, h, w, f):
+        """Fireflies of lavender, mint and rose drifting slowly upward through a violet mist, each one glowing
+        and dimming at its own gentle pace."""
+        P, nz = self.P, self.noise
+        self.t += f.dt
+        t = self.t
+        X, Y = coords(h, w)
+        W, H = float(w), 2.0 * h
+        size = min(W, H)
+        F = Field(h, w)
+        mist = np.clip((nz.fbm(X * 0.02 + t * 0.015, Y * 0.03 - t * 0.01, 3) - 0.45) * 1.6, 0, 1) * 0.42
+        F.layer(mist, ramp(part(P.lavender, 0, 0.4), mist / 0.42), mask=mist > 0.2)
+        pals = (part(P.lavender, 0.5, 1), part(P.mint, 0.5, 1), part(P.dusk, 0.6, 1))
+        px = W * ((self.x + 0.05 * np.sin(t * 0.11 * self.sp + self.ph)) % 1)
+        py = H * ((self.y - t * 0.01 * self.sp) % 1.1) - H * 0.05
+        glow = 0.5 + 0.5 * np.sin(t * 0.45 * self.sp + self.ph * 3)
+        for i in range(len(px)):
+            r = size * (0.03 + 0.03 * glow[i])
+            d2 = (X - px[i]) ** 2 + (Y - py[i]) ** 2
+            if d2.min() > (3 * r) ** 2:
+                continue
+            v = (0.3 + 0.7 * glow[i]) * np.exp(-d2 / (r * r))
+            F.layer(v, np.where(v > 0.85, P.white, ramp(pals[self.kind[i]], v)))
+        F.draw(cv, P.grid)
+
+
+class Moon:
+    name = _("moon")
+    calm = True
+
+    def __init__(self, P):
+        r = np.random.default_rng()
+        self.P, self.t, self.noise = P, r.uniform(0, 100), Noise(r)
+
+    def draw(self, cv, y, x, h, w, f):
+        """The moon over a calm sea at night: thin clouds drift slowly past it, and its light trembles on the
+        water in a path of glints."""
+        P, nz = self.P, self.noise
+        self.t += f.dt
+        t = self.t
+        X, Y = coords(h, w)
+        W, H = float(w), 2.0 * h
+        size = min(W, H * 1.6)
+        hz = H * 0.6
+        cx, cy, r = W * 0.68, hz * 0.42, size * 0.12
+        F = Field(h, w)
+        sky = Y < hz
+        dusk = np.clip(Y / hz - 0.6, 0, 1) * 1.0  # rose light low in the sky
+        F.layer(np.where(sky, dusk, 0), ramp(part(P.dusk, 0.2, 0.8), dusk / 0.4), mask=sky & (dusk > 0.15))
+        d = np.sqrt((X - cx) ** 2 + (Y - cy) ** 2)
+        halo = np.where(d > r, 0.5 * np.exp(-(d - r) / (size * 0.12)), 0)
+        F.layer(halo, ramp(part(P.lavender, 0.2, 0.8), halo * 2))
+        face = 0.6 + 0.4 * nz(X * 0.2 + 40, Y * 0.2 + 40)  # the moon's darker seas
+        F.layer(np.where(d <= r + 0.5, face, 0), ramp(part(P.lavender, 0.6, 1), (face - 0.6) / 0.4), mask=d <= r + 0.5)
+        cloud = np.clip((nz.fbm(X * 0.018 + t * 0.012, Y * 0.04 + 3, 3) - 0.56) * 3, 0, 1)
+        cl = sky & (cloud > 0.15)
+        F.layer(np.where(cl, 0.4 + 0.25 * cloud, 0), ramp(part(P.lavender, 0.15, 0.6), cloud))  # thin: the moon shows
+        sea = ~sky
+        p = np.clip((Y - hz) / (H - hz), 0, 1)  # 0 at the horizon, 1 at the bottom
+        k = 1 / (p + 0.08)  # perspective: the waves look smaller far away
+        wave = nz(X * 0.15 / k + t * 0.03, Y * 0.09 * k - t * 0.12)
+        lines = np.where(wave > 0.58, 0.42 + 0.2 * p, 0)
+        path = np.exp(-((X - cx) / (r * (0.5 + 1.6 * p))) ** 2)
+        glint = np.clip((nz(X * 0.4 + t * 0.05, Y * 0.15 * k - t * 0.25 + 7) - 0.45) * 3, 0, 1) * path
+        v = np.where(sea, np.maximum(lines, glint), 0)
+        c = np.where(glint >= lines, ramp(part(P.lavender, 0.5, 1), glint), ramp(part(P.blue, 0.3, 1), lines * 2))
+        F.layer(v, c, mask=sea & (v > 0.1))
+        F.draw(cv, P.grid)
+
+
+EFFECTS = [Mirror, Fire, Stars, Dancers, Plasma, Planets, Gravity, Nebula, City, Pool, Waves,
+           Aurora, Lava, Fireflies, Moon]
 
 
 class Visualizer:
@@ -944,6 +1150,12 @@ class Visualizer:
         """Draws the current effect in the area; returns False if the song's audio hasn't been read yet."""
         now = time.monotonic()
         dt, self.at = min(0.2, now - self.at), now
+        effect = self.effects[self.cur]
+        if getattr(effect, "calm", False):  # the calm effects don't need the song's audio
+            f = Frame()
+            f.t, f.dt, f.playing = t, dt, playing
+            effect.draw(Canvas(ui, y, x, h, w), y, x, h, w, f)
+            return True
         if spec.pcm is None:
             return False
         f = Frame()
