@@ -59,9 +59,9 @@ from .youtube import (
     YtDlpError,
 )
 from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
-from .player import (ALL, LOOSE_SORT_LABELS, NO_ALBUM, NO_ALBUM_NAME, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum,
+from .player import (ALL, NO_ALBUM, NO_ALBUM_NAME, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum,
                      UNLISTED)
-from .stats import fmt_hours
+from .stats import Stats, fmt_hours
 from .transfer import owned_songs
 try:  # animations in place of the queue (need numpy, like the bars)
     from .visualizer import Visualizer
@@ -74,7 +74,8 @@ from . import commands
 HELP = {
     "queue": [
         _("{space} pause   {n}/{p} next/previous   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} jump to 0%-90%   {+}/{-} volume"),
-        _("{↑}/{↓} move   {Enter} play   {K}/{J} move song (saved)   {s} shuffle   {o} A-Z order   {r} repeat"),
+        _("{↑}/{↓} move   {Enter} play   {K}/{J} move song (saved)   {s} shuffle   {r} repeat"),
+        _("{o} sort the queue A-Z / most played first (each press switches)   {O} reverse the order (Z-A, least played first...)"),
         _("{m} mark/unmark song   {M} mark all visible   {a} add to playlist (the selected or the marked ones)"),
         _("{x} remove from playlist (a song marked + was only added to the queue: it just leaves the queue)"),
         _("{Del} delete from the computer (the selected or the marked ones; they go to the trash)"),
@@ -97,7 +98,8 @@ HELP = {
         _("{↑}/{↓} choose   {Enter} play the album (in disc order)"),
         _("{a} add the album to the end of the queue (no playlist changes)"),
         _("The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue"),
-        _("{o} on “No album”: sort its songs by artist or by modification date (newest first)"),
+        _("{o} on “No album”: sort its songs by artist, by modification date (newest first) or most played first"),
+        _("{O} on “No album”: reverse that order (Z-A, oldest first, least played first)"),
     ],
     "add": [
         _("{↑}/{↓} move   {Enter} add   {Esc} cancel"),
@@ -128,8 +130,9 @@ HELP = {
     ],
     "edit": [
         _("{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel"),
-        _("{o} sort by name (A-Z), artist, album or date (newest first; by artist and album, each album's songs "
-          "stay in disc order)"),
+        _("{o} sort by name (A-Z), artist, album, date (newest first) or most played first (by artist and album, "
+          "each album's songs stay in disc order)"),
+        _("{O} reverse the order (Z-A, oldest first, least played first...)"),
     ],
     "keep": [
         _("These songs are also in other playlists. Mark with {space} or {m} the ones that stay:"),
@@ -166,8 +169,11 @@ def with_day(ym, day):
     return f"{ym}-{min(day, calendar.monthrange(int(ym[:4]), int(ym[5:7]))[1]):02d}"
 
 
-ESORT = ["name", "artist", "album", "date"]  # orders of the song list when choosing a playlist's songs (o key)
-ESORT_LABELS = {"name": _("by name"), "artist": _("by artist"), "album": _("by album"), "date": _("newest first")}
+ESORT = ["name", "artist", "album", "date", "plays"]  # orders of the song list when choosing a playlist's songs (o key)
+ESORT_LABELS = {"name": _("by name"), "artist": _("by artist"), "album": _("by album"), "date": _("newest first"),
+                "plays": _("most played first")}
+ESORT_REV_LABELS = {"name": _("by name (Z-A)"), "artist": _("by artist (Z-A)"), "album": _("by album (Z-A)"),
+                    "date": _("oldest first"), "plays": _("least played first")}  # the same, reversed (O key)
 
 EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", " ▄▆", " ▆▄"]  # icon of the playing song
 
@@ -182,7 +188,7 @@ FOOTER = {
     "search": _("{↑}/{↓} choose  {Enter} save these lyrics  {/} search another text  {Esc} cancel"),
     "sync": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
     "add": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
-    "edit": _("{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel"),
+    "edit": _("{↑}/{↓} move  {space} mark/unmark  {o}/{O} sort/reverse  {Enter} save  {Esc} cancel"),
     "keep": _("{↑}/{↓} move  {space} stays/goes  {A} all/none  {Enter} delete the rest  {Esc} cancel"),
     "stats": _("{p} period  {[}/{]} earlier/later  {↑}/{↓} scroll  {←}/{→} other list  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
 }
@@ -237,7 +243,9 @@ class UI:
         # download album: search, results, cursor, open album (with its tracks) and album list cursor
         self.alq, self.alstate, self.alres, self.alcur, self.alpick, self.alback = "", "", [], 0, None, 0
         self.ecur = 0           # cursor in the editor
-        self.esort = "name"     # order of the list in the editor: "name" (A-Z), "artist", "album" or "date"
+        self.esort = "name"     # order of the list in the editor: "name" (A-Z), "artist", "album", "date" or "plays"
+        self.erev = False       # the editor's order reversed (O)
+        self.qsort = None       # last order chosen with o in the queue ("name" or "plays")
         self.st_list, self.st_scroll = 0, 0  # stats: list shown (narrow screen) and scrolling
         self.st_kind = "all"    # stats: period "all" (all time), "year", "month" or "day"
         self.st_at = time.strftime("%Y-%m-%d")  # stats: the chosen day (and its month and year)
@@ -788,14 +796,16 @@ class UI:
         artist, album = (pl.artist(idx) or "—", pl.album(idx) or "—") if m is not None else ("…", "…")
         dur = (_meta_cache.get(pl.songs[idx]) or (0, 0, 0, 0))[3]
         mark = self.lyrics_mark(idx)
+        g = P["green"] if playing else None  # the playing song's whole line is green
         segs = [(lead, P["green"], True),
-                (("✔".rjust(4) if marked else num.rjust(4)) + " ", P["yel"] if marked else P["faint"], marked),
-                (self.fit(pl.name(idx), nw) + "  ", P["green"] if playing else P["text"], playing),
-                (self.fit(artist, aw) + "  ", P["acc"] if playing else P["dim"], False)]
+                (("✔".rjust(4) if marked else num.rjust(4)) + " ",
+                 P["yel"] if marked else g or P["faint"], marked),
+                (self.fit(pl.name(idx), nw) + "  ", g or P["text"], playing),
+                (self.fit(artist, aw) + "  ", g or P["dim"], False)]
         if bw:
-            segs.append((self.fit(album, bw) + "  ", P["dim"], False))
-        segs.append(((fmt(dur) if dur else "").rjust(5), P["faint"], False))
-        segs.append((mark, P["acc"], False))
+            segs.append((self.fit(album, bw) + "  ", g or P["dim"], False))
+        segs.append(((fmt(dur) if dur else "").rjust(5), g or P["faint"], False))
+        segs.append((mark, g or P["acc"], False))
         return segs
 
     def body_queue(self, y, x, h, w):
@@ -942,7 +952,7 @@ class UI:
                 main, info = bands[key]["name"], count + " · " + _n("{n} album", "{n} albums", n_alb)
             elif key == NO_ALBUM:
                 main = pl.loose()["name"]
-                info = count + " · " + LOOSE_SORT_LABELS[pl.loose_sort()] + " (o) · " + \
+                info = count + " · " + pl.loose_label() + " (o/O) · " + \
                     _("press i in the queue to set the album")
             else:
                 g = albums[key]
@@ -1056,18 +1066,25 @@ class UI:
                               P["faint"], False)])
         self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.acur, "add")
 
+    def esort_label(self):
+        return (ESORT_REV_LABELS if self.erev else ESORT_LABELS)[self.esort]
+
     def body_edit(self, y, x, h, w):
         pl, P = self.pl, self.P
         self.box(y, x, h, w, _("Songs in the playlist “{name}”", name=self.ename),
-                 right=ESORT_LABELS[self.esort] + " · " + _n("{n} marked", "{n} marked", len(self.esel)))
+                 right=self.esort_label() + " · " + _n("{n} marked", "{n} marked", len(self.esel)))
         rows = []
         bw = self.song_cols(w - 4)[2]
-        for i in pl.library(self.esort):
+        tot = pl.stats.song_totals() if self.esort == "plays" else {}
+        for i in pl.library(self.esort, self.erev):
             on = i in self.esel
             segs = self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on)
             if self.esort == "date" and bw:  # by date, the album column shows each file's date
                 date = time.strftime("%Y-%m-%d", time.localtime(pl.mtime(i)))
                 segs[4] = (self.fit(date, bw) + "  ", P["dim"], False)
+            elif self.esort == "plays" and bw:  # most played, it shows how many times each was played
+                n = tot.get(Stats.key(pl.name(i), pl.artist(i), pl.album(i)), (0, 0.0))[0]
+                segs[4] = (self.fit(_n("{n} play", "{n} plays", n), bw) + "  ", P["dim"], False)
             rows.append(segs)
         self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "edit")
 
@@ -1255,7 +1272,7 @@ class UI:
         by_date = item == ("album", NO_ALBUM) and pl.loose_sort() == "mtime"
         right = f"{len(songs)} · {self.total_time(songs)}"
         if item == ("album", NO_ALBUM):
-            right += " · " + LOOSE_SORT_LABELS[pl.loose_sort()]
+            right += " · " + pl.loose_label()
         self.box(y, x, h, w, _("Songs"), right=right, focus=False)
         ty = y + 1
         if real_album and self.art_ok and songs and h >= 18:
@@ -1519,12 +1536,12 @@ class UI:
             self.say(_("Playing: {what}.", what=pl.label()))
         elif k == ord("a"):
             self.add_item_to_queue(items[c])
-        elif k == ord("o") and mode == "albums":
+        elif k in (ord("o"), ord("O")) and mode == "albums":
             if sel == NO_ALBUM:
-                how = pl.toggle_loose_sort()
-                self.say(_("“{name}” now sorted: {how}.", name=NO_ALBUM_NAME, how=LOOSE_SORT_LABELS[how]))
+                how = pl.toggle_loose_sort(reverse=k == ord("O"))
+                self.say(_("“{name}” now sorted: {how}.", name=NO_ALBUM_NAME, how=how))
             else:
-                self.say(_("Albums keep the disc order — o only sorts “{name}”.", name=NO_ALBUM_NAME))
+                self.say(_("Albums keep the disc order — o and O only sort “{name}”.", name=NO_ALBUM_NAME))
         elif k in (ord("e"), ord("R"), ord("d")):
             if kind == "all":
                 self.say(_("'{all}' can't be edited — create a playlist with N.",
@@ -2593,8 +2610,13 @@ class UI:
                 pl.move(-1 if k in (ord("K"), ord("[")) else 1)
         elif k == ord("s"):
             pl.toggle_shuffle()
-        elif k == ord("o"):
-            pl.sort_az()
+        elif k == ord("o") and pl.order:  # A-Z, then most played first, then A-Z again...
+            self.qsort = "plays" if self.qsort == "name" else "name"
+            pl.sort_queue(self.qsort)
+            self.say(_("Queue sorted: {how}.", how=_("A-Z") if self.qsort == "name" else _("most played first")))
+        elif k == ord("O") and pl.order:
+            pl.sort_queue("reverse")
+            self.say(_("Queue order reversed."))
         elif k == ord("r"):
             pl.repeat = (pl.repeat + 1) % len(REPEAT_MODES)
         elif k == ord("a"):
@@ -2748,7 +2770,7 @@ class UI:
 
     def key_edit(self, k):
         pl = self.pl
-        items = pl.library(self.esort)
+        items = pl.library(self.esort, self.erev)
         n = len(items)
         if k == 27:
             self.mode = "playlists"
@@ -2768,11 +2790,14 @@ class UI:
         elif k in (ord(" "), ord("m")):
             self.esel ^= {items[self.ecur]}
             self.ecur = min(n - 1, self.ecur + 1)
-        elif k == ord("o") and items:  # changes the order and stays on the same song
+        elif k in (ord("o"), ord("O")) and items:  # changes (o) or reverses (O) the order, staying on the same song
             cur = items[self.ecur]
-            self.esort = ESORT[(ESORT.index(self.esort) + 1) % len(ESORT)]
-            self.ecur = pl.library(self.esort).index(cur)
-            self.say(_("Songs sorted {how}.", how=ESORT_LABELS[self.esort]))
+            if k == ord("O"):
+                self.erev = not self.erev
+            else:
+                self.esort = ESORT[(ESORT.index(self.esort) + 1) % len(ESORT)]
+            self.ecur = pl.library(self.esort, self.erev).index(cur)
+            self.say(_("Songs sorted {how}.", how=self.esort_label()))
         elif k in (10, 13, curses.KEY_ENTER):
             if not self.esel:
                 self.say(_("Mark at least one song (space)."))

@@ -91,11 +91,19 @@ class Stats:
     @staticmethod
     def _sum(t, prefix):
         secs = plays = 0
-        for d, (s, p) in t["days"].items():
+        for d, (s, p) in list(t["days"].items()):
             if d.startswith(prefix):
                 secs += s
                 plays += p
         return secs, plays
+
+    def song_totals(self):
+        """All-time (times played, seconds listened) of each song, by its key (see key)."""
+        out = {}
+        for k, t in list(self.tracks.items()):  # copy: the player thread may add a song meanwhile
+            secs, plays = self._sum(t, "")
+            out[k] = (plays, secs)
+        return out
 
     def totals(self, prefix=""):
         """(seconds listened, times played, distinct songs) in the period."""

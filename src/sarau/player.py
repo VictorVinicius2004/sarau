@@ -34,8 +34,10 @@ NO_ALBUM = ("", "")  # key of the "No album" entry: songs without an artist or a
 NO_ALBUM_NAME = _("No album")
 UNLISTED = ("unlisted", "")  # automatic list of the songs that aren't in any playlist
 UNLISTED_NAME = _("Songs without a playlist")
-LOOSE_SORTS = ["artist", "mtime"]  # orders of the "No album" list: by artist, or newest file first
-LOOSE_SORT_LABELS = {"artist": _("by artist"), "mtime": _("newest first")}
+LOOSE_SORTS = ["artist", "mtime", "plays"]  # orders of the "No album" list: by artist, newest file first, most played
+LOOSE_SORT_LABELS = {"artist": _("by artist"), "mtime": _("newest first"), "plays": _("most played first")}
+# the same orders the other way around (O key)
+LOOSE_SORT_REV_LABELS = {"artist": _("by artist (Z-A)"), "mtime": _("oldest first"), "plays": _("least played first")}
 
 
 class Spectrum:
@@ -394,12 +396,30 @@ class Player:
             self.pos = self.order.index(cur)
             self.cursor = self.pos if self.shuffle else self.order.index(cur_cursor)
 
-    def sort_az(self):
+    def most_played(self, songs):
+        """The songs from the most to the least played (all time; ties by time listened, then by name)."""
+        tot = self.stats.song_totals()
+
+        def key(i):
+            plays, secs = tot.get(Stats.key(self.name(i), self.artist(i), self.album(i)), (0, 0.0))
+            return (-plays, -secs, self.name(i).lower())
+        return sorted(songs, key=key)
+
+    def sort_queue(self, by="name"):
+        """Reorders the queue (saved, like K/J): by="name" (A-Z), "plays" (most played first) or
+        "reverse" (the current order the other way around: Z-A, least played first...)."""
         with self.lock:
             if not self.order:
                 return
             cur = self.current()
-            self.set_base(sorted(self.base(), key=lambda i: self.name(i).lower()))
+            base = self.base()
+            if by == "plays":
+                new = self.most_played(base)
+            elif by == "reverse":
+                new = base[::-1]
+            else:
+                new = sorted(base, key=lambda i: self.name(i).lower())
+            self.set_base(new)
             self.order = self.plain_order()
             self.shuffle = False
             self.pos = self.order.index(cur)
@@ -721,14 +741,31 @@ class Player:
             return _("'{song}' removed from the playlist '{pl}' (the file stays on the computer).",
                      song=self.name(idx), pl=self.active)
 
-    def library(self, by="name"):
-        """All songs (except the deleted ones): by name (A-Z), by artist, by album or by date (the file
-        modified most recently first). By artist and by album, an album's songs stay in disc order;
-        those without artist/album go at the end."""
+    def library(self, by="name", reverse=False):
+        """All songs (except the deleted ones): by name (A-Z), by artist, by album, by date (the file
+        modified most recently first) or most played first. By artist and by album, an album's songs stay
+        in disc order; those without artist/album go at the end. reverse turns the order around (Z-A,
+        oldest first, least played first...), but an album's songs keep the disc order and those without
+        artist/album stay at the end."""
+        out = self._library(by)
+        if not reverse:
+            return out
+        if by not in ("artist", "album"):
+            return out[::-1]
+
+        def group(i):
+            m = self.meta.get(i) or {}
+            return norm(m.get(by))
+        # sorting with reverse=True stays stable: inside each artist/album the order above is kept
+        return sorted((i for i in out if group(i)), key=group, reverse=True) + [i for i in out if not group(i)]
+
+    def _library(self, by):
         if by == "name":
             return sorted(self.manual, key=lambda i: self.name(i).lower())
         if by == "date":
             return sorted(self.manual, key=lambda i: (-self.mtime(i), self.name(i).lower()))
+        if by == "plays":
+            return self.most_played(self.manual)
         first = {}  # each album's date = the earliest among its songs
         for i in self.manual:
             m = self.meta.get(i) or {}
@@ -946,12 +983,22 @@ class Player:
         mode = self.session.get("loose_sort")
         return mode if mode in LOOSE_SORTS else LOOSE_SORTS[0]
 
-    def toggle_loose_sort(self):
-        """o on "No album": switches between by artist and by modification date (saved for next time).
-        If it's what's playing, the queue is reordered too, keeping the current song (unless shuffled)."""
+    def loose_reversed(self):
+        return bool(self.session.get("loose_rev"))
+
+    def loose_label(self):
+        return (LOOSE_SORT_REV_LABELS if self.loose_reversed() else LOOSE_SORT_LABELS)[self.loose_sort()]
+
+    def toggle_loose_sort(self, reverse=False):
+        """o on "No album": switches between by artist, by modification date and most played; O turns the
+        order around (both saved for next time). If it's what's playing, the queue is reordered too,
+        keeping the current song (unless shuffled). Returns the label of the new order."""
         with self.lock:
-            modes = LOOSE_SORTS
-            self.session["loose_sort"] = modes[(modes.index(self.loose_sort()) + 1) % len(modes)]
+            if reverse:
+                self.session["loose_rev"] = not self.loose_reversed()
+            else:
+                modes = LOOSE_SORTS
+                self.session["loose_sort"] = modes[(modes.index(self.loose_sort()) + 1) % len(modes)]
             view = ("album", NO_ALBUM)
             self.view_cache.pop(view, None)
             if self.view == view and not self.shuffle:
@@ -961,7 +1008,7 @@ class Player:
                 if cur in self.order:
                     self.pos = self.cursor = self.order.index(cur)
             self.save_session()
-            return self.loose_sort()
+            return self.loose_label()
 
     def unlisted(self):
         """The "Songs without a playlist" entry (None if every song is in some playlist, or there are no
@@ -988,10 +1035,17 @@ class Player:
             return [i for i in self.manual if i not in listed]
         members = [i for i in self.manual if self.song_key(i, kind) == key]
         if kind == "album" and key == NO_ALBUM:
-            if self.loose_sort() == "mtime":  # the file modified (downloaded) most recently first
-                return sorted(members, key=lambda i: -self.mtime(i))
-            # by artist (the ones without one last), then by name
-            return sorted(members, key=lambda i: (not self.artist(i), norm(self.artist(i)), self.name(i).lower()))
+            how, rev = self.loose_sort(), self.loose_reversed()
+            if how == "mtime":  # the file modified (downloaded) most recently first
+                return sorted(members, key=lambda i: self.mtime(i), reverse=not rev)
+            if how == "plays":
+                out = self.most_played(members)
+                return out[::-1] if rev else out
+            # by artist (the ones without one always last), then by name
+            has = sorted((i for i in members if self.artist(i)), key=lambda i: (norm(self.artist(i)), self.name(i).lower()))
+            if rev:  # artists Z-A, each one's songs still A-Z (sorting stays stable with reverse)
+                has = sorted(has, key=lambda i: norm(self.artist(i)), reverse=True)
+            return has + sorted((i for i in members if not self.artist(i)), key=lambda i: self.name(i).lower())
         # album date = the earliest among its songs (some may have only the year, others the full date)
         first = {}
         for i in members:
