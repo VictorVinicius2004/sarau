@@ -46,9 +46,12 @@ from .lyrics import (
 )
 from .musicbrainz import album_search, album_tracks
 from .youtube import (
+    chan_norm,
+    is_playlist_link,
     yt_download,
     YT_NOT_OUTDATED,
     yt_official,
+    yt_playlist,
     yt_search,
     yt_song_name,
     ytdlp_update_cmd,
@@ -56,8 +59,10 @@ from .youtube import (
     YtDlpError,
 )
 from .covers import cell_pixels, cover_path, cover_small, fetch_cover, graphics_supported, KITTY_CLEAR, kitty_image
-from .player import ALL, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum
+from .player import (ALL, LOOSE_SORT_LABELS, NO_ALBUM, NO_ALBUM_NAME, fmt, REPEAT_LABELS, REPEAT_MODES, Spectrum,
+                     UNLISTED)
 from .stats import fmt_hours
+from .transfer import owned_songs
 try:  # animations in place of the queue (need numpy, like the bars)
     from .visualizer import Visualizer
 except ImportError:
@@ -92,6 +97,7 @@ HELP = {
         _("{↑}/{↓} choose   {Enter} play the album (in disc order)"),
         _("{a} add the album to the end of the queue (no playlist changes)"),
         _("The cover and songs of the selected album appear on the right   {Esc} or {f} back to the queue"),
+        _("{o} on “No album”: sort its songs by artist or by modification date (newest first)"),
     ],
     "add": [
         _("{↑}/{↓} move   {Enter} add   {Esc} cancel"),
@@ -100,6 +106,8 @@ HELP = {
         _("{↑}/{↓} choose   {Enter} download (you can queue several, one after another)   {/} new search   {Esc} back"),
         _("★ = best result (official audio when there is one)"),
         _("{A} download a whole album: finds the album and downloads only the songs you don't have yet"),
+        _("{y} and paste a playlist link (YouTube or YouTube Music): downloads all its songs, and you choose "
+          "whether they also become a playlist"),
     ],
     "album": [
         _("Choose the album with {↑}/{↓} and {Enter}: its songs appear, with ✔ on the ones you already have"),
@@ -120,7 +128,13 @@ HELP = {
     ],
     "edit": [
         _("{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel"),
-        _("{o} sort by name (A-Z), artist or album (by artist and album, each album's songs stay in disc order)"),
+        _("{o} sort by name (A-Z), artist, album or date (newest first; by artist and album, each album's songs "
+          "stay in disc order)"),
+    ],
+    "keep": [
+        _("These songs are also in other playlists. Mark with {space} or {m} the ones that stay:"),
+        _("✔ stays on the computer and in the other playlists (it only leaves this one)   ✗ goes to the trash"),
+        _("{A} marks all / none   {Enter} deletes the playlist and the unmarked songs   {Esc} cancels everything"),
     ],
     "stats": [
         _("Time listened (all time, per year, per month, per day) and the most listened songs, artists and albums"),
@@ -135,7 +149,7 @@ HELP = {
 TABS = [("queue", _("Queue")), ("playlists", _("Playlists")), ("artists", _("Artists")),
         ("albums", _("Albums")), ("stats", _("Stats")), ("youtube", _("Download"))]
 TAB_OF = {"queue": "queue", "search": "queue", "sync": "queue", "add": "queue", "playlists": "playlists",
-          "edit": "playlists", "artists": "artists", "albums": "albums", "youtube": "youtube", "album": "youtube",
+          "edit": "playlists", "keep": "playlists", "artists": "artists", "albums": "albums", "youtube": "youtube", "album": "youtube",
           "stats": "stats"}
 MONTHS = [_("January"), _("February"), _("March"), _("April"), _("May"), _("June"), _("July"), _("August"),
           _("September"), _("October"), _("November"), _("December")]  # the first 3 letters are the abbreviation
@@ -152,8 +166,8 @@ def with_day(ym, day):
     return f"{ym}-{min(day, calendar.monthrange(int(ym[:4]), int(ym[5:7]))[1]):02d}"
 
 
-ESORT = ["name", "artist", "album"]  # orders of the song list when choosing a playlist's songs (o key)
-ESORT_LABELS = {"name": _("by name"), "artist": _("by artist"), "album": _("by album")}
+ESORT = ["name", "artist", "album", "date"]  # orders of the song list when choosing a playlist's songs (o key)
+ESORT_LABELS = {"name": _("by name"), "artist": _("by artist"), "album": _("by album"), "date": _("newest first")}
 
 EQ_FRAMES = [" ▁▃", " ▃▅", " ▅▂", " ▂▆", " ▆▃", " ▃▁", " ▄▆", " ▆▄"]  # icon of the playing song
 
@@ -169,6 +183,7 @@ FOOTER = {
     "sync": _("{Enter} marks the line  {Backspace} undo  {space} pause  {←}/{→} -/+5s  {Esc} cancel"),
     "add": _("{↑}/{↓} choose  {Enter} add  {Esc} cancel"),
     "edit": _("{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel"),
+    "keep": _("{↑}/{↓} move  {space} stays/goes  {A} all/none  {Enter} delete the rest  {Esc} cancel"),
     "stats": _("{p} period  {[}/{]} earlier/later  {↑}/{↓} scroll  {←}/{→} other list  {y} download  {Tab} other tab  {Esc} queue  {?} help"),
 }
 ANIM_FOOTER = _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {e} other effect  {V} back to the queue  {l} lyrics  {?} help  {q} quit")
@@ -222,12 +237,14 @@ class UI:
         # download album: search, results, cursor, open album (with its tracks) and album list cursor
         self.alq, self.alstate, self.alres, self.alcur, self.alpick, self.alback = "", "", [], 0, None, 0
         self.ecur = 0           # cursor in the editor
-        self.esort = "name"     # order of the list in the editor: "name" (A-Z), "artist" or "album"
+        self.esort = "name"     # order of the list in the editor: "name" (A-Z), "artist", "album" or "date"
         self.st_list, self.st_scroll = 0, 0  # stats: list shown (narrow screen) and scrolling
         self.st_kind = "all"    # stats: period "all" (all time), "year", "month" or "day"
         self.st_at = time.strftime("%Y-%m-%d")  # stats: the chosen day (and its month and year)
         self.esel = set()       # songs marked in the editor
         self.ename = None       # playlist being edited
+        self.kname, self.kshared, self.krest = None, [], []  # deleting a playlist: songs also in other playlists
+        self.ksel, self.kcur = set(), 0  # ...the ones marked to stay, and the cursor
         self.msg, self.msg_t = "", 0
         self.acur = 0           # cursor in the "add to playlist" menu
         self.asongs = []        # songs being added to a playlist
@@ -854,9 +871,11 @@ class UI:
         mode = mode or self.mode
         if mode == "artists":
             return [("artist", g["key"]) for g in pl.bands()]
-        if mode == "albums":
-            return [("album", g["key"]) for g in pl.albums()]
-        return [("all", None)] + [("playlist", n) for n in sorted(pl.lists, key=str.lower)]
+        if mode == "albums":  # the songs without an album come last, so they don't get forgotten
+            return [("album", g["key"]) for g in pl.albums()] + ([("album", NO_ALBUM)] if pl.loose() else [])
+        # right after all songs, the ones that aren't in any playlist (automatic, only when there are some)
+        return [("all", None)] + ([UNLISTED] if pl.unlisted() else []) + \
+            [("playlist", n) for n in sorted(pl.lists, key=str.lower)]
 
     def current_item(self):
         pl = self.pl
@@ -915,9 +934,16 @@ class UI:
                 main, info = ALL, count
             elif kind == "playlist":
                 main, info = key, count
+            elif kind == "unlisted":
+                main = pl.unlisted()["name"]
+                info = count + " · " + _("automatic — press e on a playlist to add them")
             elif kind == "artist":
                 n_alb = len({a for a in albums if a[0] == key})
                 main, info = bands[key]["name"], count + " · " + _n("{n} album", "{n} albums", n_alb)
+            elif key == NO_ALBUM:
+                main = pl.loose()["name"]
+                info = count + " · " + LOOSE_SORT_LABELS[pl.loose_sort()] + " (o) · " + \
+                    _("press i in the queue to set the album")
             else:
                 g = albums[key]
                 main = g["name"]
@@ -1035,10 +1061,33 @@ class UI:
         self.box(y, x, h, w, _("Songs in the playlist “{name}”", name=self.ename),
                  right=ESORT_LABELS[self.esort] + " · " + _n("{n} marked", "{n} marked", len(self.esel)))
         rows = []
+        bw = self.song_cols(w - 4)[2]
         for i in pl.library(self.esort):
             on = i in self.esel
-            rows.append(self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on))
+            segs = self.song_segments(i, w - 4, " ✔ " if on else " · ", "", on)
+            if self.esort == "date" and bw:  # by date, the album column shows each file's date
+                date = time.strftime("%Y-%m-%d", time.localtime(pl.mtime(i)))
+                segs[4] = (self.fit(date, bw) + "  ", P["dim"], False)
+            rows.append(segs)
         self.draw_rows(y + 1, x + 2, h - 2, w - 4, rows, self.ecur, "edit")
+
+    def body_keep(self, y, x, h, w):
+        pl, P = self.pl, self.P
+        self.box(y, x, h, w, _("Which songs stay? (deleting the playlist “{name}”)", name=self.kname),
+                 right=_n("{n} stays", "{n} stay", len(self.ksel)) + " · " +
+                 _n("{n} goes to the trash", "{n} go to the trash", len(self.kshared) - len(self.ksel) + len(self.krest)))
+        iw = w - 4
+        nw = max(10, int(iw * 0.38))
+        aw = max(8, int(iw * 0.2))
+        rows = []
+        for i in self.kshared:
+            on = i in self.ksel
+            also = _("also in: {names}", names=", ".join(self.other_lists(i, self.kname)))
+            rows.append([(" ✔ " if on else " ✗ ", P["green"] if on else P["faint"], True),
+                         (self.fit(pl.name(i), nw) + "  ", P["white"] if on else P["text"], on),
+                         (self.fit(pl.artist(i) or "—", aw) + "  ", P["dim"], False),
+                         (also, P["faint"], False)])
+        self.draw_rows(y + 1, x + 2, h - 2, iw, rows, self.kcur, "keep")
 
     def st_prefix(self):
         """Period chosen in the stats: "" (all time), "2025" (year), "2025-03" (month) or "2025-03-14" (day)."""
@@ -1202,16 +1251,25 @@ class UI:
             return
         item = items[max(0, min(self.mcur[self.mode], len(items) - 1))]
         songs = self.item_songs(item)
-        self.box(y, x, h, w, _("Songs"), right=f"{len(songs)} · {self.total_time(songs)}", focus=False)
+        real_album = item[0] == "album" and item[1] != NO_ALBUM
+        by_date = item == ("album", NO_ALBUM) and pl.loose_sort() == "mtime"
+        right = f"{len(songs)} · {self.total_time(songs)}"
+        if item == ("album", NO_ALBUM):
+            right += " · " + LOOSE_SORT_LABELS[pl.loose_sort()]
+        self.box(y, x, h, w, _("Songs"), right=right, focus=False)
         ty = y + 1
-        if item[0] == "album" and self.art_ok and songs and h >= 18:
+        if real_album and self.art_ok and songs and h >= 18:
             self.draw_art(ty + 1, x + (w - 24) // 2, 24, 12, self.cover_for(songs[0]))
             ty += 14
         for n, s in enumerate(songs[:max(0, y + h - 1 - ty)]):
             m = pl.meta.get(s) or {}
-            num = f"{m['track']:>2}." if item[0] == "album" and m.get("track") else f"{n + 1:>2}."
+            num = f"{m['track']:>2}." if real_album and m.get("track") else f"{n + 1:>2}."
             self.put(ty + n, x + 2, num + " ", self.col(P["faint"]))
-            self.put(ty + n, x + 6, pl.name(s), self.col(P["text"]), maxw=w - 8)
+            name = pl.name(s) if real_album or not pl.artist(s) else f"{pl.name(s)} — {pl.artist(s)}"
+            date = time.strftime("%Y-%m-%d", time.localtime(pl.mtime(s))) if by_date else ""
+            self.put(ty + n, x + 6, name, self.col(P["text"]), maxw=w - 8 - (len(date) + 2 if date else 0))
+            if date:
+                self.put(ty + n, x + w - 2 - len(date), date, self.col(P["faint"]))
 
     def draw_downloads(self, y, x, h, w):
         P, d = self.P, self.dl
@@ -1327,7 +1385,7 @@ class UI:
         elif key in ("playlists", "artists", "albums"):
             self.mcur[key] = i
         else:
-            setattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "album": "alcur"}[key], i)
+            setattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "keep": "kcur", "album": "alcur"}[key], i)
 
     def on_mouse(self, mx, my, bs):
         pl = self.pl
@@ -1351,7 +1409,7 @@ class UI:
                 elif i < n and (click or double):
                     self.select(key, i)
                     if double and key == self.mode:  # double click = Enter (in the editor, mark)
-                        getattr(self, "key_" + self.mode)(ord(" ") if key == "edit" else 10)
+                        getattr(self, "key_" + self.mode)(ord(" ") if key in ("edit", "keep") else 10)
             elif kind == "stats_period":
                 if not (click or double):
                     continue
@@ -1362,7 +1420,7 @@ class UI:
                 self.st_scroll = max(0, self.st_scroll + (-3 if up else 3))
             elif not (click or double):
                 continue
-            elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sync", "edit"):
+            elif kind == "tab" and self.mode in TAB_OF and self.mode not in ("sync", "edit", "keep"):
                 self.mode = hit[5]
             elif kind == "seek" and pl.duration:
                 pct = 100 * (mx - x0) / max(1, x1 - x0)
@@ -1380,7 +1438,7 @@ class UI:
             return self.vis.index(self.pl.cursor) if self.pl.cursor in self.vis else 0
         if key in ("playlists", "artists", "albums"):
             return self.mcur[key]
-        return getattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "album": "alcur"}[key])
+        return getattr(self, {"youtube": "ycur", "search": "bcur", "add": "acur", "edit": "ecur", "keep": "kcur", "album": "alcur"}[key])
 
     # ---------- queue filter ----------
     def filter_key(self, ch, k):
@@ -1452,7 +1510,7 @@ class UI:
         elif k in (10, 13, curses.KEY_ENTER) and not self.item_songs(items[c]):
             self.say(_("No songs here yet — download some on the Download tab (y)."))
         elif k in (10, 13, curses.KEY_ENTER):
-            if kind in ("artist", "album"):
+            if kind in ("artist", "album", "unlisted"):
                 pl.switch(None, (kind, sel))
             else:
                 pl.switch(sel)
@@ -1461,10 +1519,19 @@ class UI:
             self.say(_("Playing: {what}.", what=pl.label()))
         elif k == ord("a"):
             self.add_item_to_queue(items[c])
+        elif k == ord("o") and mode == "albums":
+            if sel == NO_ALBUM:
+                how = pl.toggle_loose_sort()
+                self.say(_("“{name}” now sorted: {how}.", name=NO_ALBUM_NAME, how=LOOSE_SORT_LABELS[how]))
+            else:
+                self.say(_("Albums keep the disc order — o only sorts “{name}”.", name=NO_ALBUM_NAME))
         elif k in (ord("e"), ord("R"), ord("d")):
             if kind == "all":
                 self.say(_("'{all}' can't be edited — create a playlist with N.",
                            all=ALL))
+            elif kind == "unlisted":
+                self.say(_("“{name}” is automatic — a song leaves it when you add it to a playlist (e on the playlist).",
+                           name=self.item_name(items[c])))
             elif kind in ("artist", "album"):
                 self.say(_("Artists and albums are automatic — to change them, edit the song in the queue with i."))
             elif k == ord("e"):
@@ -1595,7 +1662,7 @@ class UI:
                 else:
                     self.pl.mpv.cmd("add", "volume", -5 if k == ord("-") else 5)
                 continue
-            if k in (ord("q"), ord("Q")) and self.mode not in ("edit", "sync"):
+            if k in (ord("q"), ord("Q")) and self.mode not in ("edit", "keep", "sync"):
                 if self.task:
                     ans = self.prompt(_("“{task}” is still running and will stop halfway. Quit anyway? (y/n): ",
                                         task=self.task["label"]))
@@ -1914,6 +1981,9 @@ class UI:
             query = self.prompt(_("Search YouTube (artist and song, or paste a link; Esc cancels): "))
             if not query:
                 return
+        if re.match(r"https?://", query) and is_playlist_link(query):  # a whole playlist: all its songs
+            self.playlist_link(query)
+            return
         if re.match(r"https?://", query):  # direct link: download without searching
             self.enqueue({"id": query, "url": query, "name": _("song from the link"), "title": None, "channel": None})
             return
@@ -1956,6 +2026,116 @@ class UI:
             self.enqueue({"id": e["id"], "url": e.get("url") or f"https://www.youtube.com/watch?v={e['id']}",
                           "name": name, "title": e.get("title"), "channel": e.get("channel"), "query": self.yquery,
                           "official": yt_official(e, self.yquery)})
+
+    # --- downloading a whole YouTube / YouTube Music playlist ---
+    def playlist_link(self, url):
+        """Reads the playlist (without downloading) and asks, on the bottom line, whether to download it."""
+        self.say(_("Reading the playlist…"))
+
+        def work():
+            try:
+                title, songs = yt_playlist(url)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                self.say(_("Could not read the playlist: {err}", err=e))
+                return
+            if not songs:
+                self.say(_("This playlist has no songs that can be downloaded."))
+                return
+            music = "music.youtube.com" in url
+            with self.pl.lock:
+                owned = owned_songs(self.pl)
+            for s in songs:
+                s["name"] = yt_song_name(s["title"], s["channel"])
+                s["idx"] = owned.get((norm(s["channel"]), norm(s["name"]))) \
+                    if s["channel"] else None
+                if s["idx"] is None and s["channel"]:
+                    s["idx"] = owned.get((chan_norm(s["channel"]), norm(s["name"])))
+                s["official"] = music  # on YouTube Music the channel is the artist
+            todo = [s for s in songs if s["idx"] is None]
+            have = len(songs) - len(todo)
+            if todo:
+                skip = _(" ({n} you already have are left out)", n=have) if have else ""
+                question = _n("Download {n} song from the playlist “{name}”{skip}? (y/n): ",
+                              "Download {n} songs from the playlist “{name}”{skip}? (y/n): ",
+                              len(todo), name=title, skip=skip)
+            else:
+                question = _n("You already have the {n} song of “{name}”. Make a playlist with it? (y/n): ",
+                              "You already have all {n} songs of “{name}”. Make a playlist with them? (y/n): ",
+                              len(songs), name=title)
+            self.ask(question, lambda: self.playlist_download(title, songs))
+        threading.Thread(target=work, daemon=True).start()
+
+    def playlist_download(self, title, songs):
+        """Downloads the songs you don't have; if you give a name, they all (the ones you already had too)
+        go into that sarau playlist, in the YouTube order."""
+        pl = self.pl
+        todo = [s for s in songs if s["idx"] is None]
+        while True:
+            name = self.prompt(_("Make a sarau playlist with them? Name (Enter confirms, erase it or Esc for no "
+                                 "playlist): "), title)
+            if name != ALL:
+                break
+            self.say(_("'{all}' can't be used as a playlist name.", all=ALL))
+        if not name and not todo:
+            self.say(_("Ok, nothing to do."))
+            return
+        exists = bool(name) and name in pl.lists
+        slots = [s["idx"] for s in songs]
+        job = {"pending": len(todo), "got": 0, "failed": 0}
+
+        def place(pos):
+            if name:
+                pl.insert_in_playlist(name, slots[pos], after=[i for i in slots[:pos] if i is not None],
+                                      before=[i for i in slots[pos + 1:] if i is not None])
+
+        def finish():
+            text = _("Playlist “{name}” from YouTube: ", name=title) + \
+                _n("{n} song downloaded", "{n} songs downloaded", job["got"])
+            if job["failed"]:
+                text += _(", {n} with errors", n=job["failed"])
+            if name:
+                text += _(" — saved in the sarau playlist “{name}” ({n} songs).",
+                          name=name, n=len(pl.lists.get(name, [])))
+            self.say(text)
+
+        def done(idx, pos):
+            with pl.lock:
+                slots[pos] = idx
+                place(pos)
+                job["got"] += 1
+                job["pending"] -= 1
+                last = not job["pending"]
+            if last:
+                finish()
+
+        def fail(_err):
+            with pl.lock:
+                job["failed"] += 1
+                job["pending"] -= 1
+                last = not job["pending"]
+            if last:
+                finish()
+
+        with pl.lock:
+            for pos, s in enumerate(songs):  # the ones you already have go into the playlist now
+                if s["idx"] is not None:
+                    place(pos)
+        for pos, s in enumerate(songs):
+            if s["idx"] is not None:
+                continue
+            item = {"id": s["id"], "url": s["url"], "name": s["name"], "title": s["title"],
+                    "channel": s["channel"], "query": "", "official": s["official"], "dur": s["duration"],
+                    "on_done": lambda idx, pos=pos: done(idx, pos), "on_fail": fail}
+            if not self.enqueue(item, quiet=True):  # already in the download queue
+                fail(None)
+        where = (_(" — they go into the playlist “{name}” as they download", name=name) if name and not exists else
+                 _(" — the missing ones go into the playlist “{name}” as they download", name=name) if name else "")
+        if todo:
+            self.say(_n("{n} song from “{title}” joined the download queue", "{n} songs from “{title}” joined the "
+                        "download queue", len(todo), title=title) + where + ".")
+        else:
+            self.say(_("Playlist “{name}” saved ({n} songs).", name=name, n=len(pl.lists.get(name, []))))
+            pl.save()
 
     # --- downloading a whole album ---
     def album_find(self, query=None):
@@ -2230,21 +2410,48 @@ class UI:
 
     # --- keys ---
     def delete_playlist_ask(self, name):
-        """d on playlists: deletes the playlist and, if asked, also its songs (to the trash) and their lyrics."""
+        """d on playlists: deletes the playlist and, if asked, also its songs (to the trash) and their lyrics.
+        Songs that are also in other playlists can all go, be picked one by one (keep mode) or cancel everything."""
         pl = self.pl
         if not is_yes(self.prompt(_("Delete the playlist '{name}'? (y/n): ", name=name))):
             return
         songs = list(pl.lists.get(name, []))
-        elsewhere = sum(1 for i in songs if any(i in lst for other, lst in pl.lists.items() if other != name))
-        note = _n(" — {n} of them is also in other playlists and will leave them too",
-                  " — {n} of them are also in other playlists and will leave them too", elsewhere) if elsewhere else ""
-        ans = self.prompt(_n("Also send its {n} song to the trash{note}? (y/n, Esc cancels everything): ",
-                             "Also send its {n} songs to the trash{note}? (y/n, Esc cancels everything): ", len(songs),
-                             note=note))
+        ans = self.prompt(_n("Also send its {n} song to the trash? (y/n, Esc cancels everything): ",
+                             "Also send its {n} songs to the trash? (y/n, Esc cancels everything): ", len(songs)))
         if ans is None:
             return self.say(_("Deletion cancelled."))
-        del_songs, lyr = is_yes(ans), False
-        with_lyr = sum(1 for i in songs if self.has_lyrics(i)) if del_songs else 0
+        if not is_yes(ans):
+            return self.finish_delete_playlist(name, [])
+        shared = [i for i in songs if self.other_lists(i, name)]
+        if not shared:
+            return self.finish_delete_playlist(name, songs)
+        all_k, pick_k = _("a").lower()[:1], _("c").lower()[:1]
+        while True:
+            ans = self.prompt(_n("{n} of them is also in other playlists. Delete everything (a), choose what stays (c) "
+                                 "or cancel (Esc)? ",
+                                 "{n} of them are also in other playlists. Delete everything (a), choose what stays (c) "
+                                 "or cancel (Esc)? ", len(shared)))
+            a = (ans or "").strip().lower()[:1]
+            if ans is None:
+                return self.say(_("Deletion cancelled."))
+            if a in ("a", all_k):
+                return self.finish_delete_playlist(name, songs)
+            if a in ("c", pick_k):
+                break
+        self.kname, self.kshared, self.krest = name, shared, [i for i in songs if i not in shared]
+        self.ksel, self.kcur = set(), 0
+        self.mode = "keep"
+        self.say(_("Mark with space the songs that stay (they leave only this playlist) and press Enter."))
+
+    def other_lists(self, idx, name):
+        """The other playlists (besides name) that have the song idx."""
+        return [p for p, lst in self.pl.lists.items() if p != name and idx in lst]
+
+    def finish_delete_playlist(self, name, to_delete, kept=0):
+        """Deletes the playlist and sends the songs in to_delete to the trash (asks about the lyrics first)."""
+        pl = self.pl
+        lyr = False
+        with_lyr = sum(1 for i in to_delete if self.has_lyrics(i))
         if with_lyr:
             ans = self.prompt(_n("{n} of them has saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ",
                                  "{n} of them have saved lyrics. Delete the lyrics too? (y/n, Esc cancels everything): ",
@@ -2253,20 +2460,21 @@ class UI:
                 return self.say(_("Deletion cancelled."))
             lyr = is_yes(ans)
         errors = []
-        if del_songs:
-            for i in songs:
-                msg = pl.delete_song(i, delete_lyrics=lyr)
-                if i not in pl.deleted:
-                    errors.append(msg)
+        for i in to_delete:
+            msg = pl.delete_song(i, delete_lyrics=lyr)
+            if i not in pl.deleted:
+                errors.append(msg)
         if name in pl.lists:  # without its songs it may already be gone (an empty playlist is deleted automatically)
             pl.delete_playlist(name)
         self.mcur["playlists"] = 0
-        if not del_songs:
+        if not to_delete:
             return self.say(_("Playlist '{name}' deleted (the songs stay in the folder).", name=name))
-        done = len(songs) - len(errors)
+        done = len(to_delete) - len(errors)
         msg = _n("Playlist '{name}' deleted, and its {n} song went to the trash",
                  "Playlist '{name}' deleted, and its {n} songs went to the trash", done, name=name)
         msg += (_(" (with the lyrics)") if lyr else "") + "."
+        if kept:
+            msg += _n(" {n} stayed in the other playlists.", " {n} stayed in the other playlists.", kept)
         if errors:
             msg += _n(" {n} could not be deleted: {err}", " {n} could not be deleted: {err}", len(errors), err=errors[0])
         self.say(msg)
@@ -2502,6 +2710,34 @@ class UI:
             if added or skipped:
                 self.marked.clear()
             self.mode = "queue"
+
+    def key_keep(self, k):
+        items = self.kshared
+        n = len(items)
+        if k == 27:
+            self.mode = "playlists"
+            self.say(_("Deletion cancelled."))
+        elif k in (curses.KEY_UP, ord("k")):
+            self.kcur = max(0, self.kcur - 1)
+        elif k in (curses.KEY_DOWN, ord("j")):
+            self.kcur = min(n - 1, self.kcur + 1)
+        elif k == curses.KEY_PPAGE:
+            self.kcur = max(0, self.kcur - 10)
+        elif k == curses.KEY_NPAGE:
+            self.kcur = min(n - 1, self.kcur + 10)
+        elif k == curses.KEY_HOME:
+            self.kcur = 0
+        elif k == curses.KEY_END:
+            self.kcur = n - 1
+        elif k in (ord(" "), ord("m")):
+            self.ksel ^= {items[self.kcur]}
+            self.kcur = min(n - 1, self.kcur + 1)
+        elif k == ord("A"):  # all stay / none stays
+            self.ksel = set() if len(self.ksel) == n else set(items)
+        elif k in (10, 13, curses.KEY_ENTER):
+            self.mode = "playlists"
+            gone = [i for i in self.pl.lists.get(self.kname, []) if i not in self.ksel]
+            self.finish_delete_playlist(self.kname, gone, kept=len(self.ksel))
 
     def key_edit(self, k):
         pl = self.pl

@@ -11,7 +11,7 @@ from .i18n import _, _n
 from .library import Failed, find_songs, install_hint, other_instance, safe_filename, short_path
 from .meta import norm, song_meta
 from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
-from .player import ALL, fmt, Player
+from .player import ALL, fmt, Player, UNLISTED, UNLISTED_NAME
 
 
 # --- --export / --import: song lists as text ---
@@ -25,8 +25,12 @@ LIST_FILE = re.compile(r"#\s*file\s*:\s*(.+)$", re.I)
 LIST_DUR = re.compile(r"\s*\[(\d+):(\d{2})\]\s*$")
 
 
+UNLISTED_KEYS = ("unlisted", "semfaixa", norm(UNLISTED_NAME))  # names of "Songs without a playlist"
+
+
 def export_songs(pl, target):
-    """(header title, playlist name or None, songs) for 'all'/'tudo', a playlist, an album or an artist."""
+    """(header title, playlist name or None, songs) for 'all'/'tudo', 'unlisted' (the songs without a playlist),
+    a playlist, an album or an artist."""
     t = norm(target)
     if t in ("all", "tudo", norm(ALL)):
         out = []
@@ -37,6 +41,12 @@ def export_songs(pl, target):
     lists = [n for n in pl.lists if n.lower() == target.lower()] or [n for n in pl.lists if norm(n) == t]
     if lists:
         return _("playlist {name}", name=lists[0]), lists[0], list(pl.lists[lists[0]])
+    if t in UNLISTED_KEYS:  # after the playlists: one with this name wins. No "# playlist:" header, so
+        # importing the list doesn't create a playlist out of the songs that had none
+        songs = pl.view_songs(UNLISTED) if pl.lists else list(pl.manual)
+        if not songs:
+            raise Failed(_("Every song is already in some playlist — “{name}” is empty.", name=UNLISTED_NAME))
+        return UNLISTED_NAME.lower(), None, songs
     albums = [g for g in pl.albums() if t in (norm(g["name"]), norm(g["artist"] + g["name"]))]
     if len(albums) > 1:
         names = "\n  ".join(f"{g['artist']} - {g['name']}" for g in albums)
@@ -49,7 +59,7 @@ def export_songs(pl, target):
     bands = [g for g in pl.bands() if norm(g["name"]) == t]
     if bands:
         return _("artist {name}", name=bands[0]["name"]), None, pl.view_songs(("artist", bands[0]["key"]))
-    msg = _("Nothing found named '{target}'. Use all, the name of a playlist, an album or an artist.",
+    msg = _("Nothing found named '{target}'. Use all, unlisted (the songs without a playlist), the name of a playlist, an album or an artist.",
             target=target)
     if pl.lists:
         msg += "\n" + _("Your playlists: ") + ", ".join(sorted(pl.lists, key=str.lower))

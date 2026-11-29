@@ -30,6 +30,12 @@ SESSION_EVERY = 15.0  # seconds between saves of where each queue stopped
 REPEAT_MODES = ["off", "queue", "track"]  # internal (saved) values; the text on screen is REPEAT_LABELS
 REPEAT_LABELS = [_("off"), _("queue"), _("song")]
 ALL = _("All songs")
+NO_ALBUM = ("", "")  # key of the "No album" entry: songs without an artist or album
+NO_ALBUM_NAME = _("No album")
+UNLISTED = ("unlisted", "")  # automatic list of the songs that aren't in any playlist
+UNLISTED_NAME = _("Songs without a playlist")
+LOOSE_SORTS = ["artist", "mtime"]  # orders of the "No album" list: by artist, or newest file first
+LOOSE_SORT_LABELS = {"artist": _("by artist"), "mtime": _("newest first")}
 
 
 class Spectrum:
@@ -347,6 +353,13 @@ class Player:
     # --- queue order ---
     def base(self):
         """Order of the active playlist, of the artist/album, or of all songs."""
+        if self.view == UNLISTED:  # follows the playlists as they change, keeping this session's order
+            fresh = self.view_songs(UNLISTED)
+            inside = set(fresh)
+            kept = [i for i in self.view_cache.get(UNLISTED, []) if i in inside]
+            had = set(kept)
+            self.view_cache[UNLISTED] = kept + [i for i in fresh if i not in had]
+            return self.view_cache[UNLISTED]
         if self.view:
             if self.view not in self.view_cache:
                 self.view_cache[self.view] = self.view_songs(self.view)
@@ -407,6 +420,18 @@ class Player:
                 added = set(self.added)
                 self.set_base([i for i in self.order if i not in added])
                 self.added = [i for i in self.order if i in added]
+
+    def sync_unlisted(self):
+        """Playing "Songs without a playlist" and a playlist changed: the songs that joined a playlist stay in
+        the queue (as songs only added to it) and the ones that left every playlist join the queue."""
+        if self.view != UNLISTED:
+            return
+        base = self.base()
+        inside = set(base)
+        self.added = [i for i in self.added if i not in inside] + \
+                     [i for i in self.order if i not in inside and i not in self.added]
+        queued = set(self.order)
+        self.order += [i for i in base if i not in queued]
 
     def plain_order(self):
         """The queue without shuffle: what's playing, then the songs added to the queue."""
@@ -577,6 +602,7 @@ class Player:
             new = sorted(members - set(kept))
             self.lists[name] = kept + new
             self.save()
+            self.sync_unlisted()
             if self.active != name or self.view:
                 return
             # edited the playlist that's playing: keeps the queue (and the current song), new songs at the end
@@ -601,6 +627,7 @@ class Player:
             lst.append(idx)
             if self.active == name and not self.view:
                 self.into_active(idx)
+            self.sync_unlisted()
             self.save()
             return True
 
@@ -625,6 +652,7 @@ class Player:
             lst.insert(at, idx)
             if self.active == name and not self.view:
                 self.into_active(idx)
+            self.sync_unlisted()
             self.save()
             return True
 
@@ -649,6 +677,7 @@ class Player:
                 self.order += [i for i in self.base() if i not in queued]
                 inside = set(self.base())
                 self.added = [i for i in self.added if i not in inside]
+            self.sync_unlisted()
             self.meta_changed()
         for p in new:
             probe_later(p)
@@ -662,6 +691,9 @@ class Player:
             if 0 <= qpos < len(self.order) and self.order[qpos] in self.added:
                 idx = self.drop_from_queue(qpos)
                 return _("'{song}' removed from the queue (no playlist changed).", song=self.name(idx))
+            if self.view == UNLISTED:
+                return _("“{name}” is automatic — a song leaves it when it joins a playlist (f, then e).",
+                         name=UNLISTED_NAME)
             if self.view:
                 return _("Artists and albums are automatic — to change them, edit the song with i.")
             if self.active is None:
@@ -677,10 +709,13 @@ class Player:
                      song=self.name(idx), pl=self.active)
 
     def library(self, by="name"):
-        """All songs (except the deleted ones): by name (A-Z), by artist or by album.
-        By artist and by album, an album's songs stay in disc order; those without artist/album go at the end."""
+        """All songs (except the deleted ones): by name (A-Z), by artist, by album or by date (the file
+        modified most recently first). By artist and by album, an album's songs stay in disc order;
+        those without artist/album go at the end."""
         if by == "name":
             return sorted(self.manual, key=lambda i: self.name(i).lower())
+        if by == "date":
+            return sorted(self.manual, key=lambda i: (-self.mtime(i), self.name(i).lower()))
         first = {}  # each album's date = the earliest among its songs
         for i in self.manual:
             m = self.meta.get(i) or {}
@@ -728,6 +763,7 @@ class Player:
             for pname in emptied:
                 self.session["queues"].pop("playlist:" + pname, None)
             self.save()
+            self.sync_unlisted()  # songs of a playlist that became empty may have no playlist now
             # removes it from the queue that's playing
             if self.active in emptied or (self.view and not self.base()):
                 self.switch(None)
@@ -758,6 +794,7 @@ class Player:
             self.save()
             if self.active == name:
                 self.switch(None)
+            self.sync_unlisted()
             self.session["queues"].pop("playlist:" + name, None)
 
     def name(self, idx):
@@ -837,15 +874,25 @@ class Player:
             g = self.group(self.view)
             if not g:
                 return ALL
-            return _("Artist: {name}", name=g["name"]) if self.view[0] == "artist" else \
-                _("Album: {name} — {artist}", name=g["name"], artist=g["artist"])
+            if self.view == UNLISTED:
+                return UNLISTED_NAME
+            if self.view[0] == "artist":
+                return _("Artist: {name}", name=g["name"])
+            if self.view[1] == NO_ALBUM:
+                return _("Songs without an album")
+            return _("Album: {name} — {artist}", name=g["name"], artist=g["artist"])
         return _("Playlist: {name}", name=self.active) if self.active else ALL
 
+    def in_playlist(self, idx):
+        return any(idx in lst for lst in self.lists.values())
+
     def song_key(self, idx, kind):
+        if kind == "unlisted":
+            return None if self.in_playlist(idx) else ""
         a, b = norm(self.artist(idx)), norm(self.album(idx))
         if kind == "artist":
             return a or None
-        return (a, b) if a and b else None
+        return (a, b) if a and b else NO_ALBUM
 
     def bands(self):
         groups = {}
@@ -861,7 +908,7 @@ class Player:
         groups = {}
         for i in self.manual:
             k = self.song_key(i, "album")
-            if k:
+            if k != NO_ALBUM:
                 m = self.meta[i]
                 g = groups.setdefault(k, {"key": k, "name": m["album"], "artist": m["artist"],
                                           "year": m.get("year"), "count": 0})
@@ -871,15 +918,67 @@ class Player:
         return sorted(groups.values(), key=lambda g: (-g["count"], g["artist"].lower(), g["year"] or "9999",
                                                       g["name"].lower()))
 
+    def loose(self):
+        """The "No album" entry: songs without an artist or album, so they don't get forgotten (None if there are none)."""
+        n = sum(1 for i in self.manual if self.song_key(i, "album") == NO_ALBUM)
+        return {"key": NO_ALBUM, "name": NO_ALBUM_NAME, "artist": "", "year": None, "count": n} if n else None
+
+    def mtime(self, idx):
+        try:
+            return os.path.getmtime(self.songs[idx])
+        except OSError:
+            return 0.0
+
+    def loose_sort(self):
+        mode = self.session.get("loose_sort")
+        return mode if mode in LOOSE_SORTS else LOOSE_SORTS[0]
+
+    def toggle_loose_sort(self):
+        """o on "No album": switches between by artist and by modification date (saved for next time).
+        If it's what's playing, the queue is reordered too, keeping the current song (unless shuffled)."""
+        with self.lock:
+            modes = LOOSE_SORTS
+            self.session["loose_sort"] = modes[(modes.index(self.loose_sort()) + 1) % len(modes)]
+            view = ("album", NO_ALBUM)
+            self.view_cache.pop(view, None)
+            if self.view == view and not self.shuffle:
+                cur, songs = self.current(), self.view_songs(view)
+                self.view_cache[view] = songs
+                self.order = songs + [i for i in self.order if i not in set(songs)]  # added songs stay at the end
+                if cur in self.order:
+                    self.pos = self.cursor = self.order.index(cur)
+            self.save_session()
+            return self.loose_sort()
+
+    def unlisted(self):
+        """The "Songs without a playlist" entry (None if every song is in some playlist, or there are no
+        playlists yet — then it would be the same as all songs)."""
+        if not self.lists:
+            return None
+        n = len(self.view_songs(UNLISTED))
+        return {"key": UNLISTED[1], "name": UNLISTED_NAME, "count": n} if n else None
+
     def group(self, view):
         kind, key = view
+        if kind == "unlisted":
+            return self.unlisted()
+        if kind == "album" and key == NO_ALBUM:
+            return self.loose()
         groups = self.bands() if kind == "artist" else self.albums()
         return next((g for g in groups if g["key"] == key), None)
 
     def view_songs(self, view):
         """Songs of the artist/album: by album year and track number on the disc."""
         kind, key = view
+        if kind == "unlisted":  # in the order of all songs
+            listed = set().union(*self.lists.values())
+            return [i for i in self.manual if i not in listed]
         members = [i for i in self.manual if self.song_key(i, kind) == key]
+        if kind == "album" and key == NO_ALBUM:
+            if self.loose_sort() == "mtime":  # the file modified (downloaded) most recently first
+                return sorted(members, key=lambda i: -self.mtime(i))
+            # by artist (the ones without one last), then by name
+            return sorted(members, key=lambda i: (not self.artist(i), norm(self.artist(i)), self.name(i).lower()))
         # album date = the earliest among its songs (some may have only the year, others the full date)
         first = {}
         for i in members:

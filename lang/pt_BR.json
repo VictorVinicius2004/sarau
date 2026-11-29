@@ -31,13 +31,13 @@
  ],
  " {t} sync by hand · {B} search for a synced version ": " {t} sincronizar à mão · {B} buscar versão sincronizada ",
  " — cancelled": " — cancelado",
- " — {n} of them is also in other playlists and will leave them too": [
-  " — {n} delas também está em outras faixas e sai delas também",
-  " — {n} delas também estão em outras faixas e saem delas também"
- ],
+ " — saved in the sarau playlist “{name}” ({n} songs).": " — salvas na playlist “{name}” do sarau ({n} músicas).",
+ " — the missing ones go into the playlist “{name}” as they download": " — as que faltam entram na playlist “{name}” conforme baixam",
+ " — they go into the playlist “{name}” as they download": " — elas entram na playlist “{name}” conforme baixam",
  "# One song per line: Artist - Album - Song [duration]. Import with: sarau --import FILE": "# Uma música por linha: Banda - Álbum - Música [duração]. Importe com: sarau --import ARQUIVO",
  "%Y-%m-%d": "%d/%m/%Y",
  "'{all}' can't be edited — create a playlist with N.": "'{all}' não pode ser editada — crie uma faixa com N.",
+ "'{all}' can't be used as a playlist name.": "'{all}' não pode ser usado como nome de playlist.",
  "'{name}' is already being downloaded.": "'{name}' já está sendo baixada.",
  "'{name}' joined the download queue — keep choosing or press Esc to go back.": "'{name}' entrou na fila de download — pode continuar escolhendo ou Esc para voltar.",
  "'{name}' went to the trash (it can be restored from the file manager).": "'{name}' foi para a lixeira (dá para restaurar pelo gerenciador de arquivos).",
@@ -60,6 +60,25 @@
  "Adding the songs: {n} of {total}": "Adicionando as músicas: {n} de {total}",
  "Album": "Álbum",
  "Album '{text}' not found": "Álbum '{text}' não encontrado",
+ "Albums keep the disc order — o only sorts “{name}”.": "Os álbuns seguem a ordem do disco — o só ordena “{name}”.",
+ "Could not read the playlist: {err}": "Não foi possível ler a playlist: {err}",
+ "Download {n} song from the playlist “{name}”{skip}? (y/n): ": [
+  "Baixar {n} música da playlist “{name}”{skip}? (s/n): ",
+  "Baixar {n} músicas da playlist “{name}”{skip}? (s/n): "
+ ],
+ "Make a sarau playlist with them? Name (Enter confirms, erase it or Esc for no playlist): ": "Criar uma playlist no sarau com elas? Nome (Enter confirma; apague ou Esc para não criar): ",
+ "No album": "Sem álbum",
+ "Ok, nothing to do.": "Ok, nada a fazer.",
+ "Playlist “{name}” from YouTube: ": "Playlist “{name}” do YouTube: ",
+ "Playlist “{name}” saved ({n} songs).": "Playlist “{name}” salva ({n} músicas).",
+ "Reading the playlist…": "Lendo a playlist…",
+ "Songs without an album": "Músicas sem álbum",
+ "This playlist has no songs that can be downloaded.": "Essa playlist não tem músicas que possam ser baixadas.",
+ "You already have the {n} song of “{name}”. Make a playlist with it? (y/n): ": [
+  "Você já tem a {n} música de “{name}”. Criar uma playlist com ela? (s/n): ",
+  "Você já tem todas as {n} músicas de “{name}”. Criar uma playlist com elas? (s/n): "
+ ],
+ "YouTube playlist": "Playlist do YouTube",
  "album covers": "capas dos álbuns",
  "Album of '{song}' (Esc cancels): ": "Álbum de '{song}' (Esc cancela): ",
  "album {artist} - {name}": "álbum {artist} - {name}",
@@ -77,10 +96,6 @@
  "already downloaded": "já está baixada",
  "already in this playlist": "já está nesta faixa",
  "also remove the yt-dlp in ~/.local/bin (the one install.sh downloads)": "também remove o yt-dlp de ~/.local/bin (o que o install.sh baixa)",
- "Also send its {n} song to the trash{note}? (y/n, Esc cancels everything): ": [
-  "Mandar também a {n} música dela para a lixeira{note}? (s/n, Esc cancela tudo): ",
-  "Mandar também as {n} músicas dela para a lixeira{note}? (s/n, Esc cancela tudo): "
- ],
  "any key closes": "qualquer tecla fecha",
  "Artist": "Banda",
  "Artist '{text}' not found": "Banda '{text}' não encontrada",
@@ -226,6 +241,7 @@
  "No lyrics found. Press / to search another text.": "Nenhuma letra encontrada. Aperte / para pesquisar outro texto.",
  "No lyrics saved.": "Nenhuma letra salva.",
  "No music folder chosen yet. Choose one with: sarau --music-dir FOLDER": "Nenhuma pasta de músicas escolhida ainda. Escolha com: sarau --music-dir PASTA",
+ "newest first": "mais recentes primeiro",
  "no song matches the filter": "nenhuma música combina com o filtro",
  "No song playing": "Nenhuma música tocando",
  "No song playing.": "Nenhuma música tocando.",
@@ -238,7 +254,7 @@
  "none yet — the songs need an artist and album (press I in the queue)": "nenhuma ainda — as músicas precisam ter banda e álbum (aperte I na fila)",
  "not found on YouTube": "não encontrada no YouTube",
  "nothing downloaded yet": "nada baixado ainda",
- "Nothing found named '{target}'. Use all, the name of a playlist, an album or an artist.": "Nada encontrado com o nome '{target}'. Use all/tudo, o nome de uma faixa, de um álbum ou de uma banda.",
+ "Nothing found named '{target}'. Use all, unlisted (the songs without a playlist), the name of a playlist, an album or an artist.": "Nada encontrado com o nome '{target}'. Use all/tudo, unlisted/\"sem faixa\" (as músicas que não estão em nenhuma faixa), o nome de uma faixa, de um álbum ou de uma banda.",
  "Nothing found. Press / to try another text.": "Nada encontrado. Aperte / para tentar outro texto.",
  "Nothing matches the filter.": "Nada combina com o filtro.",
  "Nothing new to restore: everything in the backup is already in {dir}.": "Nada novo para restaurar: tudo o que está no backup já está em {dir}.",
@@ -283,6 +299,7 @@
  "press / and type the artist and song (or paste a link)": "aperte / e digite a banda e a música (ou cole um link)",
  "press N to create your first playlist": "aperte N para criar sua primeira faixa",
  "Preview": "Prévia",
+ "press i in the queue to set the album": "aperte i na fila para definir o álbum",
  "queue": "fila",
  "Queue": "Fila",
  "Queue · {what}": "Fila · {what}",
@@ -294,7 +311,7 @@
  "Restored into {dir}: {what}.": "Restaurado em {dir}: {what}.",
  "Restoring the songs: {n} of {total}": "Restaurando as músicas: {n} de {total}",
  "sarau is open (on {dir}). Close it before uninstalling.": "O sarau está aberto (em {dir}). Feche-o antes de desinstalar.",
- "save the song list to a text file: all, or the name of a playlist, album or artist": "salva a lista de músicas num arquivo de texto: all/tudo, ou o nome de uma faixa, álbum ou banda",
+ "save the song list to a text file: all, unlisted (the songs without a playlist), or the name of a playlist, album or artist": "salva a lista de músicas num arquivo de texto: all/tudo, unlisted/\"sem faixa\" (as músicas sem faixa), ou o nome de uma faixa, álbum ou banda",
  "Saved: '{title}' — {artist} — {album} (file: {file}).": "Salvo: '{title}' — {artist} — {album} (arquivo: {file}).",
  "Search (e.g. artist and song name; Esc cancels): ": "Pesquisar (ex.: artista e nome da música; Esc cancela): ",
  "Search cancelled. ": "Busca cancelada. ",
@@ -452,6 +469,10 @@
   "{n} música adicionada à faixa '{name}'",
   "{n} músicas adicionadas à faixa '{name}'"
  ],
+ "{n} song downloaded": [
+  "{n} música baixada",
+  "{n} músicas baixadas"
+ ],
  "{n} song exported ({what}) to {file}": [
   "{n} música exportada ({what}) para {file}",
   "{n} músicas exportadas ({what}) para {file}"
@@ -467,6 +488,10 @@
  "{n} song from “{album}” joined the download queue{skip}.": [
   "{n} música de “{album}” entrou na fila de download{skip}.",
   "{n} músicas de “{album}” entraram na fila de download{skip}."
+ ],
+ "{n} song from “{title}” joined the download queue": [
+  "{n} música de “{title}” entrou na fila de download",
+  "{n} músicas de “{title}” entraram na fila de download"
  ],
  "{n} song marked — a adds it to a playlist, Del deletes it (Esc clears).": [
   "{n} música marcada — a põe numa faixa, Del exclui (Esc limpa).",
@@ -484,6 +509,7 @@
   "{n} já estava baixada",
   "{n} já estavam baixadas"
  ],
+ "{o} on “No album”: sort its songs by artist or by modification date (newest first)": "{o} em “Sem álbum”: ordena as músicas por artista ou por data de modificação (mais recentes primeiro)",
  "{space} pause   {n}/{p} next/previous   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} jump to 0%-90%   {+}/{-} volume": "{espaço} pausar   {n}/{p} próxima/anterior   {←}/{→} -/+5s   {,}/{.} -/+30s   {0}-{9} ir para 0%-90%   {+}/{-} volume",
  "{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit": "{espaço} pausar  {n}/{p} próx./ant.  {←}/{→} -/+5s  {/} filtrar  {m} marcar  {a} p/ faixa  {l} letra  {f} faixas  {?} ajuda  {q} sair",
  "{s} s earlier": "{s} s mais cedo",
@@ -492,6 +518,7 @@
  "{Tab} switch tab   {?} help ": "{Tab} trocar de aba   {?} ajuda ",
  "{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit": "{Tab}/{Shift+Tab} trocar de aba   {?} abrir/fechar esta ajuda   {q} sair",
  "{v} turns the bars that follow the music on/off (in the top card)": "{v} liga/desliga as barras que acompanham a música (no card de cima)",
+ "{y} and paste a playlist link (YouTube or YouTube Music): downloads all its songs, and you choose whether they also become a playlist": "{y} e cole o link de uma playlist (YouTube ou YouTube Music): baixa todas as músicas, e você escolhe se elas também viram uma playlist",
  "{y} search and download from YouTube   {l} show lyrics (♫ synced, ♪ text only)   {t} sync lyrics": "{y} buscar e baixar música do YouTube   {l} mostrar letra (♫ sincronizada, ♪ só texto)   {t} sincronizar letra",
  "{↑}/{↓} choose   {Enter} download (you can queue several, one after another)   {/} new search   {Esc} back": "{↑}/{↓} escolher   {Enter} baixar (dá para baixar várias, uma depois da outra)   {/} nova busca   {Esc} voltar",
  "{↑}/{↓} choose   {Enter} play all songs by the artist (in release order)": "{↑}/{↓} escolher   {Enter} tocar todas as músicas da banda (por ordem de lançamento)",
@@ -505,11 +532,12 @@
  "{↑}/{↓} move   {Enter} play   {N} new playlist   (on your playlists: {e} choose songs   {R} rename   {d} delete)": "{↑}/{↓} navegar   {Enter} tocar   {N} nova faixa   (nas suas faixas: {e} escolher músicas   {R} renomear   {d} apagar)",
  "{↑}/{↓} move   {space} or {m} mark/unmark   {Enter} save   {Esc} cancel": "{↑}/{↓} navegar   {espaço} ou {m} marcar/desmarcar   {Enter} salvar   {Esc} cancelar",
  "{↑}/{↓} move  {space} mark/unmark  {o} sort  {Enter} save  {Esc} cancel": "{↑}/{↓} navegar  {espaço} marcar/desmarcar  {o} ordenar  {Enter} salvar  {Esc} cancelar",
- "{o} sort by name (A-Z), artist or album (by artist and album, each album's songs stay in disc order)": "{o} ordena por nome (A-Z), artista ou álbum (por artista e por álbum, as músicas de cada álbum ficam na ordem do disco)",
+ "{o} sort by name (A-Z), artist, album or date (newest first; by artist and album, each album's songs stay in disc order)": "{o} ordena por nome (A-Z), artista, álbum ou data (mais recentes primeiro; por artista e por álbum, as músicas de cada álbum ficam na ordem do disco)",
  "by name": "por nome",
  "by artist": "por artista",
  "by album": "por álbum",
  "Songs sorted {how}.": "Músicas ordenadas {how}.",
+ "“{name}” now sorted: {how}.": "“{name}” agora ordenado: {how}.",
  "★ = best result (official audio when there is one)": "★ = melhor resultado (áudio oficial quando existe)",
  "keep playlists, song order, the artist/album of each song and the listening stats": "mantém as faixas, a ordem das músicas, a banda/álbum de cada música e as estatísticas de escuta",
  "playlists, song order, the artist/album of each song and the listening stats": "faixas, ordem das músicas, banda/álbum de cada música e estatísticas de escuta",
@@ -569,7 +597,7 @@
  "Languages": "Idiomas",
  "Relative paths start at the folder sarau was opened from ({dir}).": "Caminhos relativos partem da pasta onde o sarau foi aberto ({dir}).",
  "Restore": "Restauração",
- "Say what to export: {usage}  (TARGET: all, a playlist, an album or an artist)": "Diga o que exportar: {usage}  (ALVO: all/tudo, uma faixa, um álbum ou uma banda)",
+ "Say what to export: {usage}  (TARGET: all, unlisted, a playlist, an album or an artist)": "Diga o que exportar: {usage}  (ALVO: all/tudo, unlisted/\"sem faixa\", uma faixa, um álbum ou uma banda)",
  "Say which file: {usage}": "Diga qual arquivo: {usage}",
  "Type : and one of these commands (Tab completes the command and file names; Esc cancels):": "Digite : e um destes comandos (Tab completa o comando e os nomes de arquivo; Esc cancela):",
  "Unknown command: {name}. Commands: {names} (:help explains them).": "Comando desconhecido: {name}. Comandos: {names} (:help explica cada um).",
@@ -655,7 +683,7 @@
  "also take the music files: in the backup (it gets as big as the folder) or, with --export, in a folder together with the list": "leva também os arquivos de música: no backup (ele fica do tamanho da pasta) ou, com --export, numa pasta junto com a lista",
  "file for --export (default: print on the screen); with --with-songs, the folder": "arquivo do --export (padrão: mostra na tela); com --with-songs, a pasta",
  ":export TARGET [-o FILE] [--with-songs]": ":export ALVO [-o ARQUIVO] [--with-songs]",
- "saves a song list to a text file: all, or the name of a playlist, album or artist (--with-songs: a folder with the list and the music files)": "salva uma lista de músicas num arquivo de texto: all/tudo, ou o nome de uma faixa, álbum ou banda (--with-songs: uma pasta com a lista e os arquivos de música)",
+ "saves a song list to a text file: all, unlisted (the songs without a playlist), or the name of a playlist, album or artist (--with-songs: a folder with the list and the music files)": "salva uma lista de músicas num arquivo de texto: all/tudo, unlisted/\"sem faixa\" (as músicas sem faixa), ou o nome de uma faixa, álbum ou banda (--with-songs: uma pasta com a lista e os arquivos de música)",
  "copying {n} of {total}: {name}": "copiando {n} de {total}: {name}",
  "writing the list": "escrevendo a lista",
  "Could not copy {file}: {err}": "Não foi possível copiar {file}: {err}",
@@ -665,5 +693,39 @@
  ],
  "On another computer, import the list and the songs are copied from the folder instead of downloaded.": "Em outro computador, importe a lista: as músicas são copiadas da pasta em vez de baixadas.",
  "copying": "copiando",
- "copied from the list's folder": "copiada da pasta da lista"
+ "copied from the list's folder": "copiada da pasta da lista",
+ "Also send its {n} song to the trash? (y/n, Esc cancels everything): ": [
+  "Mandar também a {n} música dela para a lixeira? (s/n, Esc cancela tudo): ",
+  "Mandar também as {n} músicas dela para a lixeira? (s/n, Esc cancela tudo): "
+ ],
+ "a": "t",
+ "c": "e",
+ "{n} of them is also in other playlists. Delete everything (a), choose what stays (c) or cancel (Esc)? ": [
+  "{n} delas também está em outras faixas. Excluir tudo (t), escolher o que fica (e) ou cancelar (Esc)? ",
+  "{n} delas também estão em outras faixas. Excluir tudo (t), escolher o que fica (e) ou cancelar (Esc)? "
+ ],
+ "Mark with space the songs that stay (they leave only this playlist) and press Enter.": "Marque com espaço as músicas que ficam (elas saem só desta faixa) e aperte Enter.",
+ "Which songs stay? (deleting the playlist “{name}”)": "Quais músicas ficam? (excluindo a faixa “{name}”)",
+ "{n} stays": [
+  "{n} fica",
+  "{n} ficam"
+ ],
+ "{n} goes to the trash": [
+  "{n} vai para a lixeira",
+  "{n} vão para a lixeira"
+ ],
+ "also in: {names}": "também em: {names}",
+ " {n} stayed in the other playlists.": [
+  " {n} ficou nas outras faixas.",
+  " {n} ficaram nas outras faixas."
+ ],
+ "{↑}/{↓} move  {space} stays/goes  {A} all/none  {Enter} delete the rest  {Esc} cancel": "{↑}/{↓} navegar  {espaço} fica/sai  {A} todas/nenhuma  {Enter} excluir o resto  {Esc} cancelar",
+ "These songs are also in other playlists. Mark with {space} or {m} the ones that stay:": "Estas músicas também estão em outras faixas. Marque com {espaço} ou {m} as que ficam:",
+ "✔ stays on the computer and in the other playlists (it only leaves this one)   ✗ goes to the trash": "✔ fica no computador e nas outras faixas (só sai desta)   ✗ vai para a lixeira",
+ "{A} marks all / none   {Enter} deletes the playlist and the unmarked songs   {Esc} cancels everything": "{A} marca todas / nenhuma   {Enter} exclui a faixa e as músicas não marcadas   {Esc} cancela tudo",
+ "Songs without a playlist": "Músicas sem faixa",
+ "automatic — press e on a playlist to add them": "automática — aperte e numa faixa para colocá-las nela",
+ "“{name}” is automatic — a song leaves it when it joins a playlist (f, then e).": "“{name}” é automática — a música sai dela quando entra numa faixa (f e depois e).",
+ "“{name}” is automatic — a song leaves it when you add it to a playlist (e on the playlist).": "“{name}” é automática — a música sai dela quando você a coloca numa faixa (e na faixa).",
+ "Every song is already in some playlist — “{name}” is empty.": "Todas as músicas já estão em alguma faixa — “{name}” está vazia."
 }

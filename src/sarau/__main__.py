@@ -1,7 +1,7 @@
 """sarau — terminal music player: queue, playlists, artists, albums, covers, lyrics and YouTube.
 
 Usage: sarau [FOLDER] [-a] [-f NAME | -b ARTIST | -l ALBUM] [--lang CODE]
-       sarau [FOLDER] --export TARGET [-o FILE] [--with-songs]   (TARGET: all, a playlist, an album or an artist;
+       sarau [FOLDER] --export TARGET [-o FILE] [--with-songs]   (TARGET: all, unlisted, a playlist, an album or an artist;
                                                     --with-songs: a folder with the list and the music files)
        sarau [FOLDER] --import FILE
        sarau [FOLDER] --backup [FILE] [--with-songs]   (everything saved, in one file)
@@ -84,7 +84,8 @@ def main():
     ap.add_argument("-l", "--album", dest="album", metavar=_("NAME"),
                     help=_("play only one album's songs (part of the name is enough)"))
     ap.add_argument("--export", metavar=_("TARGET"),
-                    help=_("save the song list to a text file: all, or the name of a playlist, album or artist"))
+                    help=_("save the song list to a text file: all, unlisted (the songs without a playlist), or the name "
+                           "of a playlist, album or artist"))
     ap.add_argument("-o", "--output", metavar=_("FILE"),
                     help=_("file for --export (default: print on the screen); with --with-songs, the folder"))
     ap.add_argument("--import", dest="import_list", metavar=_("FILE"),

@@ -1,7 +1,7 @@
 """Commands typed inside sarau after ":" — the same ones as on the command line (--export, --import,
 --backup, --restore, --lang), without having to close sarau.
 
-  :export TARGET [-o FILE] [--with-songs]   a song list (all, a playlist, an album or an artist); with
+  :export TARGET [-o FILE] [--with-songs]   a song list (all, unlisted, a playlist, an album or an artist); with
                                --with-songs, a folder with the list and the music files
   :import FILE                 downloads the missing songs (in the Download queue) and fills in the playlists
   :backup [FILE] [--with-songs]
@@ -28,7 +28,8 @@ from .transfer import (entry_item, entry_key, export_folder, owned_songs, read_l
 
 COMMANDS = {  # name: (how to use it, what it does)
     "export": (_(":export TARGET [-o FILE] [--with-songs]"),
-               _("saves a song list to a text file: all, or the name of a playlist, album or artist "
+               _("saves a song list to a text file: all, unlisted (the songs without a playlist), or the name of a "
+                 "playlist, album or artist "
                  "(--with-songs: a folder with the list and the music files)")),
     "import": (_(":import FILE"),
                _("downloads the songs on a list that you don't have yet and creates/completes its playlists")),
@@ -129,7 +130,7 @@ def cmd_export(ui, words):
         n += 1
     target = " ".join(target)
     if not target:
-        raise Failed(_("Say what to export: {usage}  (TARGET: all, a playlist, an album or an artist)",
+        raise Failed(_("Say what to export: {usage}  (TARGET: all, unlisted, a playlist, an album or an artist)",
                        usage=COMMANDS["export"][0]))
     pl = ui.pl
     if with_songs:

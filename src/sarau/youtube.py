@@ -84,6 +84,37 @@ def yt_search(query, n=12):
     return [e for _, e in sorted(enumerate(entries), key=rank)]
 
 
+def is_playlist_link(url):
+    """Link of a whole playlist or album (YouTube or YouTube Music), not of a single song: has list= and
+    no v= (a song opened from inside a playlist, watch?v=…&list=…, stays a single song)."""
+    from urllib.parse import parse_qs, urlparse
+    u = urlparse(url)
+    q = parse_qs(u.query)
+    return "youtube.com" in u.netloc and bool(q.get("list")) and not q.get("v")
+
+
+YT_GONE = re.compile(r"^\[(private|deleted|unavailable)[^\]]*\]$", re.I)
+
+
+def yt_playlist(url):
+    """(title, songs) of a YouTube / YouTube Music playlist, without downloading anything.
+    Each song: {id, url, title, channel, duration}; private and deleted videos are left out."""
+    out = subprocess.run(["yt-dlp", "--flat-playlist", "-J", "--no-warnings", url],
+                         capture_output=True, **UTF8, timeout=180)
+    if out.returncode != 0:
+        raise YtDlpError((out.stderr.strip().splitlines() or [_("yt-dlp failed")])[-1])
+    data = json.loads(out.stdout)
+    songs = []
+    for e in data.get("entries") or []:
+        if not e or not e.get("id") or YT_GONE.match(e.get("title") or ""):
+            continue
+        chan = e.get("channel") or e.get("uploader") or ""
+        chan = re.sub(r"\s*-\s*topic$", "", chan, flags=re.I)  # "Artist - Topic" -> "Artist"
+        songs.append({"id": e["id"], "url": e.get("url") or f"https://www.youtube.com/watch?v={e['id']}",
+                      "title": e.get("title") or "", "channel": chan, "duration": e.get("duration")})
+    return data.get("title") or _("YouTube playlist"), songs
+
+
 def yt_pick(results, dur):
     """The best result with the album track's duration (up to ~7% difference); otherwise the best of all."""
     for e in results[:6]:
@@ -106,8 +137,8 @@ def yt_song_name(title, channel, query=""):
         left, right = parts
         if c and (norm(left) in c or c in norm(left)):
             t = right                     # "Artist - Song" on the artist's channel
-        elif c and norm(right) in c:
-            t = left                      # "Song - Artist"
+        elif c and (norm(right) in c or c in norm(right)):
+            t = left                      # "Song - Artist" (or "Song - Artist, Guest")
         elif q and q.startswith(norm(right)) and not q.startswith(norm(left)):
             t = left                      # "Song - Artist": the artist was typed first in the search
         else:
@@ -133,7 +164,7 @@ def yt_download(item, folder, tmp, progress=lambda txt: None):
     yt_resolve(item, progress)
     fields = "%(filepath)s\t%(track)s\t%(artist)s\t%(album)s\t%(title)s\t%(channel)s"
     cmd = ["yt-dlp", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--no-playlist",
-           "--newline", "--no-warnings", "--no-simulate", "-o", os.path.join(tmp, "%(id)s.%(ext)s"),
+           "--no-mtime", "--newline", "--no-warnings", "--no-simulate", "-o", os.path.join(tmp, "%(id)s.%(ext)s"),
            "--print", "after_move:" + fields, item["url"]]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **UTF8)
     result = None
