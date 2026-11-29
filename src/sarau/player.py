@@ -422,16 +422,26 @@ class Player:
                 self.added = [i for i in self.order if i in added]
 
     def sync_unlisted(self):
-        """Playing "Songs without a playlist" and a playlist changed: the songs that joined a playlist stay in
-        the queue (as songs only added to it) and the ones that left every playlist join the queue."""
+        """Playing "Songs without a playlist" and a playlist changed: the songs that joined a playlist leave
+        the queue (the one playing stays, as a song only added to it, so playback isn't cut), the ones the
+        user added to the queue stay, and the ones that left every playlist join the queue."""
         if self.view != UNLISTED:
             return
         base = self.base()
         inside = set(base)
-        self.added = [i for i in self.added if i not in inside] + \
-                     [i for i in self.order if i not in inside and i not in self.added]
+        cur = self.current()
+        cur_cursor = self.order[self.cursor] if 0 <= self.cursor < len(self.order) else None
+        extra = set(self.added)
+        self.order = [i for i in self.order if i in inside or i in extra or i == cur]
+        self.added = [i for i in self.order if i not in inside]
         queued = set(self.order)
         self.order += [i for i in base if i not in queued]
+        if cur is not None:
+            self.pos = self.order.index(cur)
+        if cur_cursor in self.order:
+            self.cursor = self.order.index(cur_cursor)
+        else:
+            self.cursor = max(0, min(self.cursor, len(self.order) - 1))
 
     def plain_order(self):
         """The queue without shuffle: what's playing, then the songs added to the queue."""
@@ -530,6 +540,9 @@ class Player:
             inside = set(base)
             added = list(dict.fromkeys(rel[r] for r in entry.get("added") or [] if rel.get(r) is not None
                                        and rel[r] not in inside))
+            if self.view == UNLISTED:  # a song kept (as added) only because it was playing when it joined a
+                # playlist leaves "Songs without a playlist" from the next time on
+                added = [i for i in added if not self.in_playlist(i)]
             members = inside | set(added)
             saved = [rel[r] for r in entry.get("order", []) if rel.get(r) in members]
             if entry.get("shuffle"):  # songs that joined the queue since then go at the end

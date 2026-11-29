@@ -514,7 +514,7 @@
  "{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {/} filter  {m} mark  {a} to playlist  {l} lyrics  {f} playlists  {?} help  {q} quit": "{espaço} pausar  {n}/{p} próx./ant.  {←}/{→} -/+5s  {/} filtrar  {m} marcar  {a} p/ faixa  {l} letra  {f} faixas  {?} ajuda  {q} sair",
  "{s} s earlier": "{s} s mais cedo",
  "{s} s later": "{s} s mais tarde",
- "{s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)": "{s} aleatório   {r} repetir   {+}/{-} volume   (em qualquer aba)",
+ "{space} pause   {n}/{p} next/previous   {s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)": "{espaço} pausar   {n}/{p} próxima/anterior   {s} aleatório   {r} repetir   {+}/{-} volume   (em qualquer aba)",
  "{Tab} switch tab   {?} help ": "{Tab} trocar de aba   {?} ajuda ",
  "{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit": "{Tab}/{Shift+Tab} trocar de aba   {?} abrir/fechar esta ajuda   {q} sair",
  "{v} turns the bars that follow the music on/off (in the top card)": "{v} liga/desliga as barras que acompanham a música (no card de cima)",

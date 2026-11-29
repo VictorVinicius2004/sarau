@@ -190,7 +190,7 @@ ANIM_FOOTER = _("{space} pause  {n}/{p} next/prev.  {←}/{→} -/+5s  {e} other
 LYRICS_FOOTER = _("{l} close lyrics  {(} lyrics earlier  {)} later  {t} sync by hand  {u}/{d} scroll  {b} search  {?} help")
 HELP_GENERAL = [
     _("{Tab}/{Shift+Tab} switch tab   {?} open/close this help   {q} quit"),
-    _("{s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)"),
+    _("{space} pause   {n}/{p} next/previous   {s} shuffle   {r} repeat   {+}/{-} volume   (on any tab)"),
     _("{:} commands without closing sarau: export, import, backup, restore, lang   ({:}help lists them)"),
     _("Mouse: click selects · double click plays · wheel scrolls the list · click on the progress bar seeks"),
     _("       click ⇄ / ↻ toggles shuffle / changes repeat · click ▶ pauses"),
@@ -1653,9 +1653,16 @@ class UI:
                 self.youtube()  # searching YouTube works on any tab
                 continue
             if self.mode in ("playlists", "artists", "albums", "youtube", "album", "stats") and \
-                    k in (ord("s"), ord("r"), ord("+"), ord("="), ord("-")):
-                # shuffle, repeat and volume work on any tab (the keys show up in the top card)
-                if k == ord("s"):
+                    (k in (ord(" "), ord("s"), ord("r"), ord("+"), ord("="), ord("-")) or
+                     (k in (ord("n"), ord("p")) and self.mode != "stats")):  # p is the period on Stats
+                # pause, next/previous, shuffle, repeat and volume work on any tab (as in the queue)
+                if k == ord(" "):
+                    self.pl.toggle_pause()
+                elif k == ord("n"):
+                    self.pl.advance()
+                elif k == ord("p"):
+                    self.pl.previous()
+                elif k == ord("s"):
                     self.pl.toggle_shuffle()
                 elif k == ord("r"):
                     self.pl.repeat = (self.pl.repeat + 1) % len(REPEAT_MODES)
