@@ -240,9 +240,7 @@ def main():
         if Image is not None and graphics_supported():
             sys.stdout.write(KITTY_CLEAR)
             sys.stdout.flush()
-        pl.save_session()  # the queue's order and position, to continue from here next time
-        pl.mpv.close()
-        pl.stats.save()
+        pl.close()  # the queue's order and position (to continue from here next time), the library and the stats
 
 
 if __name__ == "__main__":

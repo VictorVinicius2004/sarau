@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -16,6 +17,7 @@ from .config import UTF8
 USER_AGENT = "sarau/1.0 (+https://github.com/VictorVinicius2004/sarau)"
 NOT_ORIGINAL = re.compile(r"karaoke|tribute|cover|instrumental|piano|lullaby|made famous|8-bit|acoustic", re.I)
 _meta_cache = {}
+_meta_ver = [0]  # grows whenever a song's tags/duration get read (see durations_version)
 
 
 def clean_title(t):
@@ -46,7 +48,29 @@ def song_meta(path):
         pass
     title = clean_title(title or os.path.splitext(os.path.basename(path))[0])
     _meta_cache[path] = (title, artist, album, dur)
+    _meta_ver[0] += 1
     return _meta_cache[path]
+
+
+def duration(path):
+    """The song's duration if it was already read (0 otherwise: it doesn't run ffprobe)."""
+    m = _meta_cache.get(path)
+    return m[3] if m else 0.0
+
+
+def durations_version():
+    """Changes whenever another song's duration is known (screens that add durations up use it as a cache key)."""
+    return _meta_ver[0]
+
+
+def forget_meta(path):
+    """The file was renamed: its tags are read again under the new name."""
+    _meta_cache.pop(path, None)
+
+
+def probe_later(path):
+    """Reads the song's tags and duration (ffprobe) in the background, leaving them in the cache."""
+    threading.Thread(target=song_meta, args=(path,), daemon=True).start()
 
 
 def http_get(url, tries=5):

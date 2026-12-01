@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .meta import song_meta
+from .meta import duration
 from .covers import cover_path
 from .player import REPEAT_MODES
 
@@ -56,19 +56,20 @@ def start_mpris(pl):
             meta = {"mpris:trackid": self.track_id(idx)}
             if idx is None:
                 return dbus.Dictionary(meta, signature="sv")
-            m = pl.meta.get(idx) or {}
-            path = pl.songs[idx]
-            meta["xesam:title"] = pl.name(idx)
-            if pl.artist(idx):
-                meta["xesam:artist"] = dbus.Array([pl.artist(idx)], signature="s")
-            if pl.album(idx):
-                meta["xesam:album"] = pl.album(idx)
-                cover = cover_path(pl.artist(idx) or "", pl.album(idx))
+            lib = pl.lib
+            m = lib.meta.get(idx) or {}
+            path = lib.path(idx)
+            meta["xesam:title"] = lib.name(idx)
+            if lib.artist(idx):
+                meta["xesam:artist"] = dbus.Array([lib.artist(idx)], signature="s")
+            if lib.album(idx):
+                meta["xesam:album"] = lib.album(idx)
+                cover = cover_path(lib.artist(idx) or "", lib.album(idx))
                 if os.path.isfile(cover):
                     meta["mpris:artUrl"] = "file://" + urllib.parse.quote(cover)
             if m.get("track"):
                 meta["xesam:trackNumber"] = dbus.Int32(m["track"])
-            dur = pl.duration or song_meta(path)[3]
+            dur = pl.duration or duration(path)
             if dur:
                 meta["mpris:length"] = dbus.Int64(int(dur * 1e6))
             meta["xesam:url"] = "file://" + urllib.parse.quote(path)
@@ -103,7 +104,7 @@ def start_mpris(pl):
             if iface != MPRIS_PLAYER:
                 return
             if name == "Volume":
-                pl.mpv.cmd("set_property", "volume", max(0.0, min(1.3, float(value))) * 100)
+                pl.set_volume(max(0.0, min(1.3, float(value))) * 100)
             elif name == "Shuffle" and bool(value) != pl.shuffle:
                 pl.toggle_shuffle()
             elif name == "LoopStatus":
@@ -143,16 +144,12 @@ def start_mpris(pl):
 
         @dbus.service.method(MPRIS_PLAYER)
         def Play(self):
-            if pl.stopped or pl.finished:
-                pl.play_pos(pl.pos if pl.finished else (pl.cursor if 0 <= pl.cursor < len(pl.order) else 0))
-            elif pl.paused:
-                pl.mpv.cmd("set_property", "pause", False)
+            pl.play()
             self.check()
 
         @dbus.service.method(MPRIS_PLAYER)
         def Pause(self):
-            if not pl.stopped:
-                pl.mpv.cmd("set_property", "pause", True)
+            pl.set_paused(True)
             self.check()
 
         @dbus.service.method(MPRIS_PLAYER)
@@ -162,12 +159,12 @@ def start_mpris(pl):
         @dbus.service.method(MPRIS_PLAYER, in_signature="x")
         def Seek(self, offset):
             if not pl.stopped:
-                pl.mpv.cmd("seek", offset / 1e6)
+                pl.seek(offset / 1e6)
 
         @dbus.service.method(MPRIS_PLAYER, in_signature="ox")
         def SetPosition(self, track, position):
             if not pl.stopped and track == self.track_id(pl.current()) and 0 <= position:
-                pl.mpv.cmd("seek", position / 1e6, "absolute")
+                pl.seek(position / 1e6, absolute=True)
 
         @dbus.service.method(MPRIS_PLAYER, in_signature="s")
         def OpenUri(self, uri):

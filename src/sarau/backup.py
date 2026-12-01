@@ -220,6 +220,7 @@ def merge_stats(mine, theirs):
             mt["days"][day] = [max(cur[0], secs), max(cur[1], plays)]
     mine.since = min(mine.since, theirs.since)
     mine.dirty = True
+    mine.version += 1  # the totals on screen are computed again
     mine.save()
 
 

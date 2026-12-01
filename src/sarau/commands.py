@@ -137,12 +137,12 @@ def cmd_export(ui, words):
         folder, list_file = export_folder(output or safe_filename(target))
         if not may_write(ui, list_file):
             return
-        background(ui, _("Export"), lambda progress: [write_export_with_songs(pl, target, folder, progress)])
+        background(ui, _("Export"), lambda progress: [write_export_with_songs(pl.lib, target, folder, progress)])
         return
     output = os.path.abspath(os.path.expanduser(output or safe_filename(target) + ".txt"))
     if not may_write(ui, output):
         return
-    background(ui, _("Export"), lambda progress: [write_export(pl, target, short_path(output))])
+    background(ui, _("Export"), lambda progress: [write_export(pl.lib, target, short_path(output))])
 
 
 def cmd_backup(ui, words):
@@ -207,7 +207,7 @@ def cmd_import(ui, words):
     sections = read_list(path)
     pl = ui.pl
     with pl.lock:
-        owned = owned_songs(pl)
+        owned = owned_songs(pl.lib)
     job = {"file": os.path.basename(path), "total": sum(len(e) for _, e in sections), "have": 0, "got": 0,
            "failed": [], "new": [], "more": {}, "busy": 0, "waiting": {}, "pending": 0}
     placed, todo = [], []
@@ -252,7 +252,7 @@ def cmd_import(ui, words):
 
 def place(pl, job, playlist, slots, pos):
     """Puts the song of slots[pos] in the playlist, in the order it has on the list."""
-    new = playlist not in pl.lists
+    new = playlist not in pl.lib.lists
     if pl.insert_in_playlist(playlist, slots[pos], after=[i for i in slots[:pos] if i is not None],
                              before=[i for i in slots[pos + 1:] if i is not None]):
         if new and playlist not in job["new"]:
@@ -295,7 +295,7 @@ def finish(ui, job):
              + _n("{n} was already downloaded", "{n} were already downloaded", job["have"])
              + (_(", {n} with errors", n=len(failed)) if failed else "") + "."]
     for name in job["new"]:
-        k = len(pl.lists.get(name, []))
+        k = len(pl.lib.lists.get(name, []))
         lines.append(_n("Playlist created: “{name}” ({n} song).", "Playlist created: “{name}” ({n} songs).", k,
                         name=name))
     for name, k in job["more"].items():

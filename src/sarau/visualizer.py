@@ -1,6 +1,6 @@
 """Animations that follow the music, shown in place of the queue (V key; e changes the effect).
 
-They use the same audio that the card's bars read (player.Spectrum: the song decoded by ffmpeg),
+They use the same audio that the card's bars read (audio.Spectrum: the song decoded by ffmpeg),
 so they react to the song itself: its frequency bands and its beats. The calm ones at the end (aurora, lava
 lamp, fireflies, moon) don't: they move slowly and steadily, in soft purples, whatever the song does.
 
@@ -14,7 +14,6 @@ import time
 import numpy as np
 
 from .i18n import _
-from .player import Spectrum
 
 STEPS_BARS = " ▁▂▃▄▅▆▇█"
 DOTS = " ·∙•●"                      # halftone: from no dot to the biggest one

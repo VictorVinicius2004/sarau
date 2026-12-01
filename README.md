@@ -20,7 +20,7 @@ cover and synced lyrics, and downloads songs with [yt-dlp](https://github.com/yt
   shift their timing and sync them by hand.
 - **Audio bars** that follow the music, from bass to treble.
 - **Animations in place of the queue** (`V`) that follow the song itself, its bands and its beats, drawn in
-  halftone dots (`e` changes the effect).
+  halftone dots (`e` changes the effect, `F` shows it in full screen).
 - **Picks up where you left off.** sarau remembers each queue's order (shuffled too) and the song and second
   you were at. When you open it again, that queue is there, paused at the same moment, ready to continue. Going
   back to a queue while sarau is open also continues where it stopped (`-a` starts a new shuffle instead).

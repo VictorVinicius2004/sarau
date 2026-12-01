@@ -11,7 +11,8 @@ from .i18n import _, _n
 from .library import Failed, find_songs, install_hint, other_instance, safe_filename, short_path
 from .meta import norm, song_meta
 from .youtube import yt_download, YT_NOT_OUTDATED, ytdlp_update_cmd, YtDlpError
-from .player import ALL, fmt, Player, UNLISTED, UNLISTED_NAME
+from .catalog import ALL, Catalog, UNLISTED, UNLISTED_NAME
+from .player import fmt, Player
 
 
 # --- --export / --import: song lists as text ---
@@ -28,26 +29,26 @@ LIST_DUR = re.compile(r"\s*\[(\d+):(\d{2})\]\s*$")
 UNLISTED_KEYS = ("unlisted", "semfaixa", norm(UNLISTED_NAME))  # names of "Songs without a playlist"
 
 
-def export_songs(pl, target):
+def export_songs(lib, target):
     """(header title, playlist name or None, songs) for 'all'/'tudo', 'unlisted' (the songs without a playlist),
     a playlist, an album or an artist."""
     t = norm(target)
     if t in ("all", "tudo", norm(ALL)):
         out = []
-        for b in sorted(pl.bands(), key=lambda g: g["name"].lower()):
-            out += pl.view_songs(("artist", b["key"]))
-        rest = sorted((i for i in pl.manual if not pl.song_key(i, "artist")), key=lambda i: pl.name(i).lower())
+        for b in sorted(lib.bands(), key=lambda g: g["name"].lower()):
+            out += lib.view_songs(("artist", b["key"]))
+        rest = sorted((i for i in lib.manual if not lib.song_key(i, "artist")), key=lambda i: lib.name(i).lower())
         return _("all songs"), None, out + rest
-    lists = [n for n in pl.lists if n.lower() == target.lower()] or [n for n in pl.lists if norm(n) == t]
+    lists = [n for n in lib.lists if n.lower() == target.lower()] or [n for n in lib.lists if norm(n) == t]
     if lists:
-        return _("playlist {name}", name=lists[0]), lists[0], list(pl.lists[lists[0]])
+        return _("playlist {name}", name=lists[0]), lists[0], list(lib.lists[lists[0]])
     if t in UNLISTED_KEYS:  # after the playlists: one with this name wins. No "# playlist:" header, so
         # importing the list doesn't create a playlist out of the songs that had none
-        songs = pl.view_songs(UNLISTED) if pl.lists else list(pl.manual)
+        songs = lib.view_songs(UNLISTED) if lib.lists else list(lib.manual)
         if not songs:
             raise Failed(_("Every song is already in some playlist — “{name}” is empty.", name=UNLISTED_NAME))
         return UNLISTED_NAME.lower(), None, songs
-    albums = [g for g in pl.albums() if t in (norm(g["name"]), norm(g["artist"] + g["name"]))]
+    albums = [g for g in lib.albums() if t in (norm(g["name"]), norm(g["artist"] + g["name"]))]
     if len(albums) > 1:
         names = "\n  ".join(f"{g['artist']} - {g['name']}" for g in albums)
         raise Failed(_("There is more than one album with that name. Say which one, with the artist first:\n  {names}",
@@ -55,36 +56,36 @@ def export_songs(pl, target):
     if albums:
         g = albums[0]
         return _("album {artist} - {name}", artist=g["artist"], name=g["name"]), None, \
-            pl.view_songs(("album", g["key"]))
-    bands = [g for g in pl.bands() if norm(g["name"]) == t]
+            lib.view_songs(("album", g["key"]))
+    bands = [g for g in lib.bands() if norm(g["name"]) == t]
     if bands:
-        return _("artist {name}", name=bands[0]["name"]), None, pl.view_songs(("artist", bands[0]["key"]))
+        return _("artist {name}", name=bands[0]["name"]), None, lib.view_songs(("artist", bands[0]["key"]))
     msg = _("Nothing found named '{target}'. Use all, unlisted (the songs without a playlist), the name of a playlist, an album or an artist.",
             target=target)
-    if pl.lists:
-        msg += "\n" + _("Your playlists: ") + ", ".join(sorted(pl.lists, key=str.lower))
+    if lib.lists:
+        msg += "\n" + _("Your playlists: ") + ", ".join(sorted(lib.lists, key=str.lower))
     raise Failed(msg)
 
 
-def song_line(pl, i, dur):
-    m = pl.meta.get(i) or {}
-    parts = [p for p in (m.get("artist"), m.get("album"), pl.name(i)) if p]
+def song_line(lib, i, dur):
+    m = lib.meta.get(i) or {}
+    parts = [p for p in (m.get("artist"), m.get("album"), lib.name(i)) if p]
     return " - ".join(parts) + (f" [{fmt(dur)}]" if dur else "")
 
 
-def export_text(pl, target, files=None):
+def export_text(lib, target, files=None):
     """(text of the list, what was exported, number of songs) for --export and :export. files: {song: name of
     its file next to the list} when the music files go along."""
-    title, playlist, members = export_songs(pl, target)
-    return list_text(pl, title, playlist, members, files)
+    title, playlist, members = export_songs(lib, target)
+    return list_text(lib, title, playlist, members, files)
 
 
-def list_text(pl, title, playlist, members, files=None):
+def list_text(lib, title, playlist, members, files=None):
     if not members:
         raise Failed(_("There are no songs to export."))
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(8) as ex:  # duration of each song (helps --import find the right one)
-        durs = list(ex.map(lambda i: song_meta(pl.songs[i])[3], members))
+        durs = list(ex.map(lambda i: song_meta(lib.path(i))[3], members))
     lines = ["# sarau · " + title + " · " + _n("{n} song", "{n} songs", len(members))
              + " · " + _("exported on {date}", date=time.strftime(_("%Y-%m-%d"))),
              _("# One song per line: Artist - Album - Song [duration]. Import with: sarau --import FILE")]
@@ -93,7 +94,7 @@ def list_text(pl, title, playlist, members, files=None):
     for i, d in zip(members, durs):
         if files and i in files:
             lines.append("# file: " + files[i])
-        lines.append(song_line(pl, i, d))
+        lines.append(song_line(lib, i, d))
     return "\n".join(lines) + "\n", title, len(members)
 
 
@@ -105,9 +106,9 @@ def write_text(path, text):
         raise Failed(_("Could not write {file}: {err}", file=path, err=e.strerror or e))
 
 
-def write_export(pl, target, output):
+def write_export(lib, target, output):
     """Saves the list to the file output. Returns the message saying what was saved."""
-    text, title, n = export_text(pl, target)
+    text, title, n = export_text(lib, target)
     write_text(output, text)
     return _n("{n} song exported ({what}) to {file}", "{n} songs exported ({what}) to {file}", n, what=title,
               file=output)
@@ -122,10 +123,10 @@ def export_folder(output):
     return out, os.path.join(out, os.path.basename(out) + ".txt")
 
 
-def write_export_with_songs(pl, target, output, progress=lambda text: None):
+def write_export_with_songs(lib, target, output, progress=lambda text: None):
     """Saves the list and copies the songs' files into the folder output (see export_folder); a file that is
     already there (exported before) isn't copied again. Returns the message saying what was saved."""
-    title, playlist, members = export_songs(pl, target)
+    title, playlist, members = export_songs(lib, target)
     if not members:
         raise Failed(_("There are no songs to export."))
     folder, list_file = export_folder(output)
@@ -135,7 +136,7 @@ def write_export_with_songs(pl, target, output, progress=lambda text: None):
         raise Failed(_("Could not write {file}: {err}", file=short_path(folder), err=e.strerror or e))
     files, taken, size = {}, {os.path.basename(list_file).lower()}, 0
     for n, i in enumerate(members, 1):
-        src = pl.songs[i]
+        src = lib.path(i)
         stem, ext = os.path.splitext(os.path.basename(src))
         name, k = stem + ext, 2
         while name.lower() in taken:  # two songs with the same file name (from different subfolders)
@@ -151,7 +152,7 @@ def write_export_with_songs(pl, target, output, progress=lambda text: None):
             raise Failed(_("Could not copy {file}: {err}", file=name, err=e.strerror or e))
         files[i] = name
     progress(_("writing the list"))
-    text, title, n = list_text(pl, title, playlist, members, files)
+    text, title, n = list_text(lib, title, playlist, members, files)
     write_text(list_file, text)
     return _n("{n} song exported ({what}) to the folder {dir}: the list {file} and the music file ({size}).",
               "{n} songs exported ({what}) to the folder {dir}: the list {file} and the music files ({size}).",
@@ -167,22 +168,21 @@ def human(n):
 
 
 def run_export(folder, target, output, with_songs=False):
-    songs = find_songs(folder)
-    pl = Player(folder, songs, False, headless=True)
+    lib = Catalog(folder, find_songs(folder))  # only reads the library: nothing plays
     try:
         if with_songs:
             tty = sys.stderr.isatty()
             show = (lambda text: sys.stderr.write("\r\033[K" + text) or sys.stderr.flush()) if tty else \
                 (lambda text: None)
-            msg = write_export_with_songs(pl, target, output or safe_filename(target), show)
+            msg = write_export_with_songs(lib, target, output or safe_filename(target), show)
             if tty:
                 sys.stderr.write("\r\033[K")
             print(msg, file=sys.stderr)
             return
         if output in (None, "-"):
-            sys.stdout.write(export_text(pl, target)[0])
+            sys.stdout.write(export_text(lib, target)[0])
             return
-        print(write_export(pl, target, output), file=sys.stderr)
+        print(write_export(lib, target, output), file=sys.stderr)
     except Failed as e:
         sys.exit(str(e))
 
@@ -236,14 +236,14 @@ def read_list(path):
     return sections
 
 
-def owned_songs(pl):
+def owned_songs(lib):
     """{(artist, song): index} of the songs already in the folder ((None, song) also finds them by name alone)."""
     owned = {}
-    for i in pl.manual:
-        m = pl.meta.get(i) or {}
-        artist = m.get("artist") or (pl.file_stem(i).split(" - ") + [""])[0]
-        owned.setdefault((norm(artist), norm(pl.name(i))), i)
-        owned.setdefault((None, norm(pl.name(i))), i)
+    for i in lib.manual:
+        m = lib.meta.get(i) or {}
+        artist = m.get("artist") or (lib.file_stem(i).split(" - ") + [""])[0]
+        owned.setdefault((norm(artist), norm(lib.name(i))), i)
+        owned.setdefault((None, norm(lib.name(i))), i)
     return owned
 
 
@@ -292,7 +292,7 @@ def run_import(folder, path):
                    hint=install_hint("yt-dlp")))
     os.makedirs(folder, exist_ok=True)
     pl = Player(folder, find_songs(folder), False, headless=True)
-    owned = owned_songs(pl)
+    owned = owned_songs(pl.lib)
     tty = sys.stderr.isatty()
 
     def status(text, end=False):
@@ -308,7 +308,7 @@ def run_import(folder, path):
         for playlist, entries in sections:
             if playlist:
                 status(_("Playlist “{name}”", name=playlist)
-                       + (_(" (already exists: only the missing songs are added to it)") if playlist in pl.lists
+                       + (_(" (already exists: only the missing songs are added to it)") if playlist in pl.lib.lists
                           else _(" (new)")), end=True)
             for e in entries:
                 n += 1
@@ -340,14 +340,11 @@ def run_import(folder, path):
                         shutil.rmtree(tmp, ignore_errors=True)
                 if playlist and idx is not None:
                     with pl.lock:
-                        if playlist not in pl.lists:
-                            pl.lists[playlist] = []
+                        new = playlist not in pl.lib.lists
+                        if new:
                             lists_new.append(playlist)
-                        if idx not in pl.lists[playlist]:
-                            pl.lists[playlist].append(idx)
-                            if playlist not in lists_new:
-                                lists_more[playlist] = lists_more.get(playlist, 0) + 1
-                        pl.save()
+                        if pl.lib.add_to_playlist(playlist, idx) and not new and playlist not in lists_new:
+                            lists_more[playlist] = lists_more.get(playlist, 0) + 1
     except KeyboardInterrupt:
         status(_("Interrupted — what was already downloaded stays saved."),
                end=True)
@@ -356,13 +353,13 @@ def run_import(folder, path):
         while pl.ident:
             time.sleep(0.3)
         status("", end=False)
-    pl.save()
+    pl.lib.flush(force=True)
     lines = [_n("{done} of {n} song on the list: ", "{done} of {n} songs on the list: ", total, done=n)
              + _n("{n} downloaded", "{n} downloaded", got) + ", "
              + _n("{n} was already downloaded", "{n} were already downloaded", have)
              + (_(", {n} with errors", n=len(failed)) if failed else "") + "."]
     for name in lists_new:
-        k = len(pl.lists.get(name, []))
+        k = len(pl.lib.lists.get(name, []))
         lines.append(_n("Playlist created: “{name}” ({n} song).", "Playlist created: “{name}” ({n} songs).", k, name=name))
     for name, k in lists_more.items():
         lines.append(_n("Playlist “{name}”: {n} new song.", "Playlist “{name}”: {n} new songs.", k, name=name))

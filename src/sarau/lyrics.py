@@ -1,10 +1,12 @@
 """Lyrics: local .lrc files and searching on lrclib.net."""
 
 import collections
+import functools
 import hashlib
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,8 +32,13 @@ def strip_old_header(lines):
     return lines
 
 
+@functools.lru_cache(maxsize=8)
+def _folder_hash(folder):
+    return hashlib.sha1(folder.encode()).hexdigest()[:16]
+
+
 def lyrics_path(folder, song):
-    h = hashlib.sha1(folder.encode()).hexdigest()[:16]
+    h = _folder_hash(folder)
     rel = os.path.splitext(os.path.relpath(song, folder))[0]
     return os.path.join(STATE_DIR, "lyrics", h, rel + ".txt")
 
@@ -137,3 +144,52 @@ def write_lyrics(folder, song, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text.rstrip() + "\n")
+
+
+class LyricsIndex:
+    """Which songs have saved lyrics, and whether they are synced, for the marks in the song lists.
+
+    The lists used to ask the disk (stat, and reading the file) for every song on every frame. Here each answer
+    is kept for a few seconds (lyrics may also change outside sarau), and forget() drops it right away when sarau
+    itself writes or deletes lyrics."""
+    TTL = 3.0
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.cache = {}  # song path -> (checked at, modification time or None, synced? or None if not read yet)
+
+    def _info(self, song):
+        c, now = self.cache.get(song), time.monotonic()
+        if c and now - c[0] < self.TTL:
+            return c
+        try:
+            mtime = os.stat(lyrics_path(self.folder, song)).st_mtime
+        except OSError:
+            mtime = None
+        c = self.cache[song] = (now, mtime, c[2] if c and c[1] == mtime else None)
+        return c
+
+    def has(self, song):
+        return self._info(song)[1] is not None
+
+    def synced(self, song):
+        """Do the saved lyrics have line timings?"""
+        at, mtime, synced = self._info(song)
+        if mtime is None:
+            return False
+        if synced is None:
+            synced = parse_lyrics(read_lyrics(self.folder, song) or [])[1]
+            self.cache[song] = (at, mtime, synced)
+        return synced
+
+    def mark(self, song):
+        """' ♫' synced lyrics, ' ♪' text only, '  ' none."""
+        if not self.has(song):
+            return "  "
+        return " ♫" if self.synced(song) else " ♪"
+
+    def forget(self, song=None):
+        if song is None:
+            self.cache.clear()
+        else:
+            self.cache.pop(song, None)
